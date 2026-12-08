@@ -10,7 +10,7 @@ Auditar os specs do harness-cli contra os domínios do fork público `camillanap
 - Integer phases (1, 2): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 1: Infra alignment** - IaCM + GitOps: auditar e fechar gaps
+- [x] **Phase 1: Infra alignment** - IaCM + GitOps: auditar e fechar gaps
 - [ ] **Phase 2: Delivery alignment** - CI/CD/Pipeline + Code: auditar e fechar gaps
 
 ## Phase Details
@@ -26,8 +26,8 @@ Auditar os specs do harness-cli contra os domínios do fork público `camillanap
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Auditar iacm (6 nouns) × fork infraprovider/IACM — listar gaps
-- [ ] 01-02: Auditar gitops (18 nouns) × fork ArgoCD — fechar gaps + PR
+- [x] 01-01: Auditar iacm (6 nouns) × fork infraprovider/IACM — listar gaps
+- [x] 01-02: Auditar gitops (18 nouns) × fork ArgoCD — fechar gaps + PR
 
 ### Phase 2: Delivery alignment
 **Goal**: Specs `ci`, `cd`, `pipeline` e `code` cobrem os domínios de delivery do fork sem gaps críticos
