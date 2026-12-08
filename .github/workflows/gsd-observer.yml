@@ -2,19 +2,22 @@ name: GSD Observer
 
 # Observador autônomo de continuidade.
 # Roda diariamente (06:00 UTC), a cada push em main e sob demanda.
-# Passou → silêncio (e fecha issue aberta, se houver).
-# Falhou → abre/atualiza issue `gsd-observer` com o diagnóstico.
-# Não commita nada: o store do grafo é gitignored (regenerável).
+# Instala do zero, roda o gate e sincroniza o grafo.
+# Registra o status em .gsd/observer-status.md (commit só quando muda)
+# e no job summary. Falha (vermelho) = alerta. Issues estão desabilitadas
+# neste repo, então o alerta é o próprio run + o arquivo de status.
 
 on:
   schedule:
     - cron: '0 6 * * *'
   push:
     branches: [main]
+    paths-ignore:
+      - '.gsd/observer-status.md' # evita loop: status commit não redispara
   workflow_dispatch:
 
 permissions:
-  issues: write
+  contents: write
 
 jobs:
   observe:
@@ -32,34 +35,55 @@ jobs:
         run: ./scripts/gsd-install.sh
 
       - name: Verify gate (both present + interoperable)
+        id: verify
+        continue-on-error: true
         run: ./scripts/gsd-verify.sh
 
       - name: Graph sync + status
+        id: graph
+        continue-on-error: true
         run: |
           ./scripts/gsd-graph-sync.sh
           npx -y @opengsd/gsd-graph@0.4.0 status
 
-      - name: Observer alert on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write status + summary
         run: |
-          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
-          BODY="Observer detectou falha na continuidade GSD.
-          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          Verifique: scripts/gsd-verify.sh + scripts/gsd-graph-sync.sh"
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
+          if [ "${{ steps.verify.outcome }}" = "success" ] && [ "${{ steps.graph.outcome }}" = "success" ]; then
+            RESULT="PASS"
           else
-            gh issue create --title "[gsd-observer] continuidade falhou" --label gsd-observer --body "$BODY"
+            RESULT="FAIL"
+          fi
+          NODES=$(npx -y @opengsd/gsd-graph@0.4.0 status 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('node_count','?'))" 2>/dev/null || echo "?")
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          {
+            echo "# GSD Observer — status"
+            echo ""
+            echo "Última verificação: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Resultado: **$RESULT**"
+            echo "Grafo: $NODES nós"
+            echo "Run: $RUN_URL"
+          } > .gsd/observer-status.md
+          {
+            echo "## GSD Observer: $RESULT"
+            echo ""
+            echo "- Grafo: $NODES nós"
+            echo "- Run: $RUN_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit status if changed
+        run: |
+          git config user.name "gsd-observer"
+          git config user.email "gsd-observer@users.noreply.github.com"
+          git add .gsd/observer-status.md
+          if git diff --cached --quiet; then
+            echo "Status inalterado — sem commit."
+          else
+            git commit -m "chore(gsd): observer status"
+            git push
           fi
 
-      - name: Observer resolve on success
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fail as alert if gate/graph failed
+        if: steps.verify.outcome == 'failure' || steps.graph.outcome == 'failure'
         run: |
-          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
-          if [ -n "$EXISTING" ]; then
-            gh issue close "$EXISTING" --comment "Observer: continuidade recuperada (gate + grafo OK)."
-          fi
+          echo "Observer: continuidade FALHOU — ver .gsd/observer-status.md e o run acima."
+          exit 1
