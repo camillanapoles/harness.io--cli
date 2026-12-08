@@ -49,3 +49,12 @@ Progress: [░░░░░░░░░░] 0%
 Last session: 2026-12-08
 Stopped at: Milestone 1 completo (4 relatórios de gaps + workflow gsd.yml); backlog G1-G9 registrado
 Resume file: `.planning/phases/01-infra-alignment/01-CONTEXT.md`
+
+## Entrega (2026-12-08)
+
+- PR #1 (fundação + Milestone 1 + CI): **mergeado** `cedbc42`
+- PR #2 (observer): mergeado `4c7c64c`
+- PR #3 (observer sem issues): mergeado `0e36635`
+- PR #4 (observer summary+artifact): mergeado `cb82abf`
+- Observer validado: run success, artifact 90d, alerta = run vermelho
+- `main` protegido + issues desabilitadas → observer não usa issue/commit
