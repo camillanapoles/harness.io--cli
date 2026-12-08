@@ -53,3 +53,9 @@
 - [x] 02-02: code (30 nouns) × fork — **9 gaps documentados** (G1 fork = alta prioridade, backlog). Nenhum spec às cegas (golden rule: discover before construct). Relatório: `.planning/phases/02-delivery-alignment/gaps-code.md`
 - [x] Workflow GitHub Actions `.github/workflows/gsd.yml` — gate GSD + Ponytail + grafo em CI (Node 24)
 - [x] **Milestone 1 COMPLETO** (2/2 fases, 4/4 planos, 100%)
+
+## Continuidade autônoma (2026-12-08)
+
+- [x] PR #1 mergeado (`cedbc42`) — checks verdes (Go 4m34s + GSD 19s)
+- [x] Workflow observer `.github/workflows/gsd-observer.yml` — diário 06:00 UTC + push main + manual; alerta issue `gsd-observer` em falha, fecha em recuperação
+- [x] Gate em PR `.github/workflows/gsd.yml` (já ativo) + observer = continuidade sem sessão humana

@@ -1,0 +1,65 @@
+name: GSD Observer
+
+# Observador autônomo de continuidade.
+# Roda diariamente (06:00 UTC), a cada push em main e sob demanda.
+# Passou → silêncio (e fecha issue aberta, se houver).
+# Falhou → abre/atualiza issue `gsd-observer` com o diagnóstico.
+# Não commita nada: o store do grafo é gitignored (regenerável).
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  observe:
+    name: Observe continuity
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install foundation (GSD Core + Graph + Ponytail)
+        run: ./scripts/gsd-install.sh
+
+      - name: Verify gate (both present + interoperable)
+        run: ./scripts/gsd-verify.sh
+
+      - name: Graph sync + status
+        run: |
+          ./scripts/gsd-graph-sync.sh
+          npx -y @opengsd/gsd-graph@0.4.0 status
+
+      - name: Observer alert on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
+          BODY="Observer detectou falha na continuidade GSD.
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          Verifique: scripts/gsd-verify.sh + scripts/gsd-graph-sync.sh"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "[gsd-observer] continuidade falhou" --label gsd-observer --body "$BODY"
+          fi
+
+      - name: Observer resolve on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Observer: continuidade recuperada (gate + grafo OK)."
+          fi
