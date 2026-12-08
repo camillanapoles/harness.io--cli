@@ -46,3 +46,10 @@
 - [x] 01-02: gitops × fork — **SaaS-only** (sem controller argo/gitops). Zero gaps. Relatório: `.planning/phases/01-infra-alignment/gaps-gitops.md`
 - [x] Nenhuma mudança de spec (Ponytail: menor mudança completa = nenhuma). Sem PR de módulo necessário.
 - [ ] Fase 2: delivery (ci/cd/pipeline + code) — pronta para execute
+
+## Execução Fase 2 + CI autônomo (2026-12-08)
+
+- [x] 02-01: ci/cd/pipeline × fork — **zero gaps críticos** (CLI é superconjunto). Relatório: `.planning/phases/02-delivery-alignment/gaps-cicd.md`
+- [x] 02-02: code (30 nouns) × fork — **9 gaps documentados** (G1 fork = alta prioridade, backlog). Nenhum spec às cegas (golden rule: discover before construct). Relatório: `.planning/phases/02-delivery-alignment/gaps-code.md`
+- [x] Workflow GitHub Actions `.github/workflows/gsd.yml` — gate GSD + Ponytail + grafo em CI (Node 24)
+- [x] **Milestone 1 COMPLETO** (2/2 fases, 4/4 planos, 100%)
