@@ -65,3 +65,4 @@
 - [x] PR #5 mergeado (`77f92c2`) — deliver completo, main atualizado
 - [x] Issues LIBERADAS no repo (2026-12-08): observer restaurado com alerta por issue `gsd-observer` (label criada) + summary + artifact. `main` segue protegido (sem commit de status).
 - [x] **G1 FECHADO**: fork especado (`create repository:fork`, `execute repository:fork_sync`) — descoberta OSS (`app/router/api.go:416-417`) + confirmação API reference SaaS; 100% spec, sem Go.
+- [x] **Alerta do observer VALIDADO ponta a ponta**: falha forçada no gate → issue #9 aberta; recuperação → issue fechada automaticamente. Bug corrigido no caminho: etapa pulada (`skipped`) não disparava alerta — condição agora usa `failure() || outcome != success`.
