@@ -36,6 +36,7 @@ jobs:
           done
           {
             echo "--- container ---"
+            echo "::notice title=Container::$(docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} image={{.Config.Image}}' oss | head -c 200)"
             docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} restart={{.State.Restarting}} ports={{json .NetworkSettings.Ports}}' oss
             echo "--- imagem ---"
             docker inspect -f 'image={{.Config.Image}}' oss
@@ -64,6 +65,7 @@ jobs:
             CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
             BODY=$(curl -s "http://localhost:3000$p" | head -c 120)
             echo "OSS  $p -> HTTP $CODE  body: $BODY" >> oss-compat-report.txt
+            echo "::notice title=OSS $p::HTTP $CODE | $BODY" 
             echo "| \`$p\` | $CODE |" >> "$GITHUB_STEP_SUMMARY"
           done
 
@@ -80,6 +82,7 @@ jobs:
             MEANING="não existe no OSS"
             [ "$CODE" = "200" ] && MEANING="existe"
             echo "CLOUD $p -> HTTP $CODE ($MEANING)" >> oss-compat-report.txt
+            echo "::notice title=Cloud $p::HTTP $CODE ($MEANING)" 
             echo "| \`$p\` | $CODE | $MEANING |" >> "$GITHUB_STEP_SUMMARY"
           done
 
