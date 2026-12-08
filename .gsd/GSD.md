@@ -62,7 +62,7 @@ discuss → plan → execute → verify → ship   (uma fase por vez, artefatos 
 1. Entrada: `GSD.md` → `STATE.md` → `ORCHESTRATION.md` → `gsd-graph status`.
 2. Saída: atualizar `STATE.md` (o que foi feito, o que falta, bloqueios), `gsd-graph sync`, commit.
 3. `STATE.md` é a única memória obrigatória. `.planning/` guarda fases do milestone ativo. `.gsd-graph/` é regenerável (gitignored).
-4. **Observer autônomo** (`.github/workflows/gsd-observer.yml`): roda diariamente (06:00 UTC), a cada push em `main` e sob demanda. Instala do zero, roda o gate e sincroniza o grafo. Registra status em `.gsd/observer-status.md` (commit só quando muda) + job summary. Falha (vermelho) = alerta — issues estão desabilitadas neste repo. A continuidade não depende de sessão humana ativa.
+4. **Observer autônomo** (`.github/workflows/gsd-observer.yml`): roda diariamente (06:00 UTC), a cada push em `main` e sob demanda. Instala do zero, roda o gate e sincroniza o grafo. Alerta = run vermelho + job summary + artifact `gsd-observer-status` (90 dias). Issues estão desabilitadas e `main` é protegido neste repo — por isso não há issue nem commit de status. A continuidade não depende de sessão humana ativa.
 5. **Gate em PR** (`.github/workflows/gsd.yml`): todo PR instala do zero e valida gate + grafo. Complementa o `ci.yml` (Go: build/test/check:specs).
 
 ## 7. Comandos do workspace
