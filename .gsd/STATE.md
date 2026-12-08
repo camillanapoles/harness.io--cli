@@ -62,3 +62,5 @@
 - [x] Observer corrigido: issues desabilitadas no repo → status em `.gsd/observer-status.md` + summary (sem issues). Push do status não redispara (paths-ignore).
 - [x] Observer final: issues desabilitadas + main protegido (push do bot bloqueado) → sem issue/commit; alerta = run vermelho + summary + artifact 90 dias.
 - [x] Observer VALIDADO em produção: run `48184334746` success (20s), run de push `48184333946` success, artifact `gsd-observer-status` (385 B, expira 2027-03-08)
+- [x] PR #5 mergeado (`77f92c2`) — deliver completo, main atualizado
+- [x] Issues LIBERADAS no repo (2026-12-08): observer restaurado com alerta por issue `gsd-observer` (label criada) + summary + artifact. `main` segue protegido (sem commit de status).

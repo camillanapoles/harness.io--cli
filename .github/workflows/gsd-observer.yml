@@ -2,11 +2,12 @@ name: GSD Observer
 
 # Observador autônomo de continuidade.
 # Roda diariamente (06:00 UTC), a cada push em main e sob demanda.
-# Instala do zero, roda o gate e sincroniza o grafo.
+# Instala do zero, roda o gate GSD+Ponytail e sincroniza o grafo.
 #
-# Alerta: o próprio status do run (vermelho) + job summary + artifact.
-# Este repo tem issues desabilitadas e main protegido (push direto bloqueado),
-# então não usamos issue nem commit: status vai em artifact com retenção.
+# Alerta em três camadas (defesa em profundidade):
+#   1. Issue `gsd-observer` — abre em falha, comenta se já aberta, fecha em recuperação
+#   2. Job summary + artifact `gsd-observer-status` (90 dias) — histórico
+#   3. Run vermelho — sinal imediato
 
 on:
   schedule:
@@ -17,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   observe:
@@ -76,8 +78,6 @@ jobs:
             echo "| Grafo | ${{ steps.graph.outcome }} — $NODES nós / $TRIPLES triplas |"
             echo "| Trigger | ${{ github.event_name }} |"
             echo "| Run | $RUN_URL |"
-            echo ""
-            echo "Histórico: ver artifact \`gsd-observer-status\` (90 dias)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload status artifact (histórico)
@@ -89,8 +89,39 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
-      - name: Fail as alert if gate/graph failed
+      - name: Open or update alert issue on failure
         if: steps.verify.outcome == 'failure' || steps.graph.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "::error::Observer: continuidade FALHOU — ver summary e artifact gsd-observer-status."
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          BODY="Observer detectou falha na continuidade GSD.
+
+          | Item | Valor |
+          |---|---|
+          | Gate (GSD + Ponytail) | ${{ steps.verify.outcome }} |
+          | Grafo | ${{ steps.graph.outcome }} |
+          | Trigger | \`${{ github.event_name }}\` |
+          | Run | $RUN_URL |
+
+          Diagnóstico: \`scripts/gsd-verify.sh\` e \`scripts/gsd-graph-sync.sh\`."
+          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "[gsd-observer] continuidade falhou" --label gsd-observer --body "$BODY"
+          fi
+          echo "::error::Observer: continuidade FALHOU — issue gsd-observer aberta/atualizada."
           exit 1
+
+      - name: Close alert issue on recovery
+        if: success() && steps.verify.outcome == 'success' && steps.graph.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXISTING=$(gh issue list --label gsd-observer --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue close "$EXISTING" --comment "Observer: continuidade recuperada — gate e grafo OK."
+          else
+            echo "Nenhuma issue aberta — nada a fechar."
+          fi
