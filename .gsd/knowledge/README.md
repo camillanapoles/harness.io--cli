@@ -1,6 +1,6 @@
 # Knowledge — doc completa do repo convertida em conhecimento
 
-> Índice humano do conhecimento deste repositório. Complementa o grafo `.gsd-graph/graph.v1.json` (505 nós, 80 triplas, offline).
+> Índice humano do conhecimento deste repositório. Complementa o grafo `.gsd-graph/graph.v1.json` (553 nós, 80 triplas, offline).
 > Pergunte pelo grafo primeiro: `gsd-graph ask "<pergunta>"` · `gsd-graph why <a> <b>` · `gsd-graph query <termo>`.
 > Regenerar grafo: `scripts/gsd-graph-sync.sh`.
 

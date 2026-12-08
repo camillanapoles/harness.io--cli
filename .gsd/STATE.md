@@ -5,7 +5,7 @@
 ## Fundação (concluído)
 
 - [x] GSD Core 1.24.0 instalado localmente (`--local --claude --profile=core`) — verificado em sandbox
-- [x] GSD Graph 0.4.0 sincronizado — 505 nós, 80 triplas, 27 fontes (`AGENTS.md`, `README.md`, `docs/`)
+- [x] GSD Graph 0.4.0 sincronizado — 553 nós, 80 triplas, 33 fontes (`AGENTS.md`, `README.md`, `docs/`)
 - [x] Ponytail 5.3.3 vendored como softskill (`.gsd/skills/ponytail*`, 6 skills, MIT)
 - [x] Regras + continuidade criadas (`.gsd/GSD.md`), roadmap (`.gsd/ROADMAP.md`), orquestração (`.gsd/ORCHESTRATION.md`)
 - [x] Gate de verificação criado (`scripts/gsd-verify.sh`) — GSD + Ponytail, exit 1 se faltar
@@ -31,3 +31,11 @@
 - Node v22.22.3 (GSD Core pede ≥24 — funciona, com aviso; GSD Graph pede ≥22 — ok)
 - Go **não** disponível no sandbox — build/teste do CLI deve rodar em CI ou máquina local (`task build`, `task check:specs`, `go test ./...`)
 - `.gsd-graph/` é gitignored (regenerável). `.claude/` é gitignored (runtime local).
+
+## Planejamento Milestone 1 (2026-12-08)
+
+- [x] Discuss Fase 1 (`.planning/phases/01-infra-alignment/01-CONTEXT.md`) — 6 decisões
+- [x] Plan Fase 1 (`.planning/phases/01-infra-alignment/01-PLAN.md`) — 2 planos validados
+- [x] Discuss + Plan Fase 2 (`.planning/phases/02-delivery-alignment/`) — 2 planos validados
+- [x] Roadmap do milestone (`.planning/ROADMAP.md`) + estado (`.planning/STATE.md`)
+- [ ] Execute: `gsd-autonomous` (gate: plano validado ✓ + verify ✓) ou manual por plano
