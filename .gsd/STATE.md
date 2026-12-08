@@ -59,3 +59,4 @@
 - [x] PR #1 mergeado (`cedbc42`) — checks verdes (Go 4m34s + GSD 19s)
 - [x] Workflow observer `.github/workflows/gsd-observer.yml` — diário 06:00 UTC + push main + manual; alerta issue `gsd-observer` em falha, fecha em recuperação
 - [x] Gate em PR `.github/workflows/gsd.yml` (já ativo) + observer = continuidade sem sessão humana
+- [x] Observer corrigido: issues desabilitadas no repo → status em `.gsd/observer-status.md` + summary (sem issues). Push do status não redispara (paths-ignore).
