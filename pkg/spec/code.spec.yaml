@@ -32,6 +32,22 @@ help_text: |
 
   Supported: png, jpg, jpeg, gif, webp, svg (inline images); mp4, mov, webm (links).
 
+  ### Forking a repository (requires CODE_FORK_ENABLED)
+
+  A fork is a private copy that keeps a link to its upstream. Create it in a
+  target space, then sync branches from upstream as they advance:
+
+      harness create repository:fork <repo_id> --set identifier=<fork_id> parent_ref=<space_ref>
+      harness create repository:fork <repo_id> --set identifier=<fork_id> parent_ref=<space_ref> fork_branch=release
+
+  Sync a fork branch after the upstream moves (branch_commit_sha is required):
+
+      harness execute repository:fork_sync <fork_id> --set branch=main branch_commit_sha=<sha>
+      harness execute repository:fork_sync <fork_id> --set branch=main branch_commit_sha=<sha> branch_upstream=trunk
+
+  open a PR from a fork to its upstream with `harness create pr <upstream_repo_id>` and
+  target_branch set to the upstream branch.
+
   ### Resolving and reopening PR comment threads
 
   Set a thread's status using its root comment ID, not a reply ID:
@@ -62,8 +78,12 @@ nouns:
         mutable_path: description
       - id: default_branch
         expr: it.default_branch
+        mutable_path: default_branch
+        mutable_on: create
       - id: is_public
         expr: it.is_public
+        mutable_path: is_public
+        mutable_on: create
       - id: num_forks
         label: Forks
         expr: it.num_forks
@@ -501,6 +521,36 @@ nouns:
         expr: it.diff
         field_type: multiline_text
 
+  - noun: fork
+    short_desc: A repository fork (upstream linked copy in another space).
+    fields:
+      - id: identifier
+        expr: it.identifier
+      - id: default_branch
+        expr: it.default_branch
+      - id: is_public
+        expr: it.is_public
+      - id: path
+        expr: it.path
+      - id: url
+        label: URL
+        expr: url(it)
+      - id: git_url
+        label: Git URL
+        expr: it.git_url
+      - id: num_forks
+        label: Forks
+        expr: it.num_forks
+        align: right
+
+  - noun: fork_sync
+    short_desc: The outcome of syncing a fork branch with its upstream.
+    fields:
+      - id: already_ancestor
+        expr: it.already_ancestor
+      - id: new_commit_sha
+        expr: it.new_commit_sha
+
   - noun: pr_check_log
     short_desc: A snapshot of a PR check's backing pipeline stage logs.
     fields:
@@ -849,6 +899,49 @@ commands:
     args_label: "[<dest-dir>]"
     completion_seq:
       - completion_noun: repository
+
+  # ── fork (G1: alinhamento com harness/harness — POST /repos/{id}/fork) ──────
+  # Variants do repository: `create repository:fork` cria o fork (recurso novo),
+  # `execute repository:fork_sync` traz commits do upstream (ação sobre existente).
+  # API requer a flag CODE_FORK_ENABLED no SaaS; corpo descoberto no fork
+  # (app/api/controller/repo/create_fork.go) e confirmado na API reference.
+
+  - command: create repository:fork
+    verb: create
+    noun: repository
+    noun_variant: fork
+    fields_noun: fork
+    short: "Fork a repository into a space: harness create repository:fork <repo_id> --set identifier=<fork_id> parent_ref=<space_ref> [fork_branch=<branch>]"
+    handler_type: endpoint
+    flags_builtin:
+      set: true
+    completion_seq:
+      - completion_noun: repository
+    endpoint:
+      method: POST
+      path: /code/api/v1/repos/{{ctx.id}}/fork
+      create_strategy: set-fields
+      create_body_wrap: ""
+      text_header: "\nForked {{ctx.id}} → {{it.identifier}}\n"
+      text_footer: "{{url(it)}}\n"
+
+  - command: execute repository:fork_sync
+    verb: execute
+    noun: repository
+    noun_variant: fork_sync
+    fields_noun: fork_sync
+    short: "Sync a fork with its upstream: harness execute repository:fork_sync <repo_id> --set branch=<branch> branch_commit_sha=<sha> [branch_upstream=<branch>]"
+    handler_type: endpoint
+    flags_builtin:
+      set: true
+    completion_seq:
+      - completion_noun: repository
+    endpoint:
+      method: POST
+      path: /code/api/v1/repos/{{ctx.id}}/fork-sync
+      create_strategy: set-fields
+      create_body_wrap: ""
+      text_header: "\nSynced fork branch {{flags.branch}} → {{it.new_commit_sha}}\n"
 
   # ── pr ──────────────────────────────────────────────────────────────────────
 
