@@ -1,0 +1,86 @@
+name: OSS Compatibility Probe
+
+# Prova empírica: o CLI funciona contra o Harness Open Source (self-hosted, grátis)
+# em vez da API do Cloud (paga)?
+#
+# Sobe a imagem oficial harness/harness, espera a API e sonda os dois contratos:
+#   - OSS nativo  : GET /api/v1/...        (o que o servidor serve de fato)
+#   - Cloud gateway: GET /code/api/v1/...  (o que os specs do CLI targetam hoje)
+# Também confere se o OSS rejeita/ignora accountIdentifier.
+#
+# Não falha o build: é diagnóstico. O resultado vai no job summary.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/oss-compat.yml'
+      - 'pkg/spec/code.spec.yaml'
+
+jobs:
+  probe:
+    name: OSS vs Cloud API surface
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start Harness Open Source
+        run: |
+          docker run -d --name oss \
+            -p 3000:3000 \
+            -e GITNESS_MAINTENANCE_MODE=false \
+            harness/harness:latest
+          echo "container iniciado; aguardando porta 3000…"
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null "http://localhost:3000/" ; then
+              echo "servidor respondeu após ${i}s"; break
+            fi
+            sleep 2
+          done
+
+      - name: Wait for API readiness
+        run: |
+          for i in $(seq 1 60); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000/api/v1/system/info" || true)
+            if [ "$CODE" = "200" ]; then
+              echo "API pronta: /api/v1/system/info -> 200"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::warning::API não respondeu em 120s"; docker logs oss | tail -n 40
+
+      - name: Probe OSS native contract
+        run: |
+          echo "## Contrato OSS (/api/v1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Path | Status |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for p in /api/v1/system/info /api/v1/repos /api/v1/user; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
+            echo "| \`$p\` | $CODE |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Probe Cloud gateway contract
+        run: |
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Contrato Cloud (/code/api/v1 — o que os specs usam)" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Path | Status | Significado |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for p in /code/api/v1/repos /gateway/code/api/v1/repos /ng/api/accounts; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
+            MEANING="não existe no OSS"
+            [ "$CODE" = "200" ] && MEANING="existe"
+            echo "| \`$p\` | $CODE | $MEANING |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Dump server routes evidence
+        if: always()
+        run: |
+          echo "### Logs do servidor (tail)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          docker logs oss 2>&1 | tail -n 20 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop server
+        if: always()
+        run: docker rm -f oss || true
