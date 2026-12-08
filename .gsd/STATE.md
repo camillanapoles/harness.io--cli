@@ -1,0 +1,33 @@
+# STATE — memória do workspace (atualizar a cada sessão)
+
+Última atualização: 2026-12-08 · Branch: `arena/4187d4d0-harness-io-cli` (base `562b6e9`)
+
+## Fundação (concluído)
+
+- [x] GSD Core 1.24.0 instalado localmente (`--local --claude --profile=core`) — verificado em sandbox
+- [x] GSD Graph 0.4.0 sincronizado — 505 nós, 80 triplas, 27 fontes (`AGENTS.md`, `README.md`, `docs/`)
+- [x] Ponytail 5.3.3 vendored como softskill (`.gsd/skills/ponytail*`, 6 skills, MIT)
+- [x] Regras + continuidade criadas (`.gsd/GSD.md`), roadmap (`.gsd/ROADMAP.md`), orquestração (`.gsd/ORCHESTRATION.md`)
+- [x] Gate de verificação criado (`scripts/gsd-verify.sh`) — GSD + Ponytail, exit 1 se faltar
+- [x] Conhecimento convertido (`.gsd/knowledge/README.md` + `.gsd-graph/graph.v1.json`)
+
+## Em andamento
+
+- [ ] Milestone 1 (GSD): alinhar specs IaCM/GitOps/CI/CD deste CLI com o fork `harness-IaCM-infra-workspace-agentic` — aguardando `gsd-plan-phase` (discuss → plan → execute → verify → ship)
+
+## Bloqueios
+
+- **harness-docs-kb é privado (HTTP 403).** Não foi possível ler a metodologia-base nem sincronizar. Workaround ativo: docs deste repo + fork IaCM público + roadmap OpenGSD. Ação: liberar acesso ao repo (ou espelhar conteúdo) e então rodar `gsd-graph sync --corpus <kb>` + atualizar `.gsd/knowledge/`.
+
+## Próximos passos (ordem)
+
+1. `scripts/gsd-verify.sh` (gate) → `gsd-discuss-phase` do Milestone 1
+2. `gsd-plan-phase` → validar plano → `gsd-autonomous` (Regra 3)
+3. Por fase: spec → build (`task build`) → `task check:specs` → `gsd-graph sync` → atualizar este arquivo
+4. Quando harness-docs-kb liberar: sincronizar KB → grafo → revalidar plano
+
+## Ambiente
+
+- Node v22.22.3 (GSD Core pede ≥24 — funciona, com aviso; GSD Graph pede ≥22 — ok)
+- Go **não** disponível no sandbox — build/teste do CLI deve rodar em CI ou máquina local (`task build`, `task check:specs`, `go test ./...`)
+- `.gsd-graph/` é gitignored (regenerável). `.claude/` é gitignored (runtime local).
