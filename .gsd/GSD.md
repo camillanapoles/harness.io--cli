@@ -1,0 +1,79 @@
+# GSD — Fundação e Continuidade (harness-cli)
+
+> Regras do workspace. Todo agente (humano ou IA) que entra neste repo lê este arquivo primeiro, depois `STATE.md`, depois `ORCHESTRATION.md`.
+> Roadmap oficial: https://opengsd.net/roadmap — matriz de produtos em `ROADMAP.md`.
+
+## 1. O que está instalado (verificado)
+
+| Plugin | Versão pinada | Como instalar | Verificar |
+|---|---|---|---|
+| GSD Core (`@opengsd/gsd-core`) | `1.24.0` | `scripts/gsd-install.sh` → `npx @opengsd/gsd-core --local --claude --profile=core` | `scripts/gsd-verify.sh` |
+| GSD Graph (`@opengsd/gsd-graph`) | `0.4.0` | `npx -y @opengsd/gsd-graph@0.4.0 sync` | `gsd-graph status` |
+| Ponytail (`@dietrichgebert/ponytail`) | `5.3.3` | `scripts/gsd-install.sh` → copia `.gsd/skills/ponytail*` para `.claude/skills/` | `scripts/gsd-verify.sh` |
+
+**Regra 1 — Sessão só começa com os dois presentes.** Antes de qualquer trabalho, rode `scripts/gsd-verify.sh`. Se falhar, rode `scripts/gsd-install.sh` e rode de novo. Não prossiga sem GSD **e** Ponytail.
+
+**Regra 2 — Interoperabilidade.** GSD decide *o quê e quando* (fases). Ponytail decide *como* (menor mudança completa). Os dois leem `AGENTS.md`. Conflito? Ponytail vence no tamanho do diff; GSD vence no gate (fase não pula sem verificação).
+
+## 2. Loop de fases (GSD Core)
+
+```
+discuss → plan → execute → verify → ship   (uma fase por vez, artefatos em .planning/)
+```
+
+- **discuss** (`gsd-discuss-phase`): decisões antes do plano. Sem decisão, sem plano.
+- **plan** (`gsd-plan-phase`): decompor em planos que cabem numa janela de contexto fresca. Artefato: `PLAN.md` por fase.
+- **execute** (`gsd-execute-phase`): ondas paralelas, cada executor com contexto limpo. Ponytail ativo aqui.
+- **verify** (`gsd-verify-work`): caminhar pelo que foi construído; diagnosticar e corrigir antes de declarar pronto.
+- **ship** (`gsd-ship`): PR, arquivar fase, próxima.
+
+**Regra 3 — `gsd-autonomous` só após plano validado.** `gsd-autonomous` (discuss→plan→execute por fase, sem pausa) só roda quando: (a) `ROADMAP.md` existe e fases estão ordenadas, (b) cada fase tem `PLAN.md` aprovado, (c) `scripts/gsd-verify.sh` passa. Sem isso, é `gsd-plan-phase` manual.
+
+## 3. Mapeamento Harness (metodologia do repo)
+
+| Fase GSD | Domínio Harness CLI | Onde |
+|---|---|---|
+| specs | 20 `*.spec.yaml`, 725 comandos, gramática `harness <verb> <noun>` | `pkg/spec/`, `docs/verbs.md`, `docs/verb-arch.md` |
+| plan | decompor por módulo; PR core vs module (CODEOWNERS) | `AGENTS.md` § PR scope |
+| gitops | Argo CD agents, apps, clusters, ApplicationSets | `modules/gitops/`, `gitops.spec.yaml` |
+| cicd | pipelines, executions, logs SSE, approvals | `modules/pipeline/`, `ci.spec.yaml`, `cd.spec.yaml` |
+| continuidade | STATE + grafo + verify | `.gsd/STATE.md`, `.gsd-graph/`, `scripts/gsd-verify.sh` |
+
+**Regra 4 — Spec-driven primeiro.** Novo recurso = novo `*.spec.yaml` + `modules/<m>/<m>.help.txt` + `ModuleInit`. Não inventar caminho custom de comando. Descoberta sempre antes de construção: `harness get module <m>`, `harness get noun <n>`, `harness <verb> <noun> --help`.
+
+**Regra 5 — PR scope.** PR é de módulo **ou** de core, nunca os dois. Core = tudo exceto `modules/<m>/**` e `pkg/spec/<m>.spec.yaml`. Novo módulo é mudança de core (wiring em `harnessapp.go`).
+
+## 4. Conhecimento (knowledge → CLI)
+
+- Fonte: `README.md` + `AGENTS.md` + `docs/*.md` (14 arquivos, ~25k palavras) + `pkg/spec/*.spec.yaml`.
+- Grafo: `.gsd-graph/graph.v1.json` (371 nós, 80 triplas, offline, zero-cloud). Regenerar: `scripts/gsd-graph-sync.sh`.
+- Índice humano: `.gsd/knowledge/README.md`.
+- **Regra 6 — Pergunta sobre o projeto vai pelo grafo primeiro** (`gsd-graph ask` / `why` / `query`), só depois lê os arquivos. É o ponto de economia de tokens do GSD Graph.
+
+## 5. Harness OSS (fork) e harness-docs-kb
+
+- Fork público: `camillanapoles/harness-IaCM-infra-workspace-agentic` (fork de `harness/harness`, branch padrão `cnmfs/main`). É a referência de IaCM/GitOps/CI/CD open-source para alinhar specs deste CLI.
+- `harness-docs-kb`: **privado (HTTP 403)** — não acessível neste ambiente. Não inventar conteúdo dele. Enquanto bloqueado, a base de metodologia é: (a) docs deste repo, (b) fork IaCM público, (c) roadmap OpenGSD. Quando o acesso for liberado, sincronizar `.gsd/knowledge/` com o KB e registrar em `STATE.md`.
+
+**Regra 7 — Produção incremental autônoma.** Cada ciclo GSD entrega uma fase verificável (spec + teste + doc), sincroniza o grafo, atualiza `STATE.md`. Nada de big-bang.
+
+## 6. Continuidade (memória entre sessões)
+
+1. Entrada: `GSD.md` → `STATE.md` → `ORCHESTRATION.md` → `gsd-graph status`.
+2. Saída: atualizar `STATE.md` (o que foi feito, o que falta, bloqueios), `gsd-graph sync`, commit.
+3. `STATE.md` é a única memória obrigatória. `.planning/` guarda fases do milestone ativo. `.gsd-graph/` é regenerável (gitignored).
+
+## 7. Comandos do workspace
+
+```sh
+scripts/gsd-install.sh      # instala GSD Core + Graph + Ponytail (idempotente)
+scripts/gsd-verify.sh       # gate: os dois presentes + interoperáveis (exit 1 se faltar)
+scripts/gsd-graph-sync.sh   # sincroniza o grafo de conhecimento
+```
+
+## 8. O que NÃO fazer
+
+- Não copiar arquivos de `agents/`/`commands/` do GSD Core à mão — usar o instalador (`npx @opengsd/gsd-core`).
+- Não sobrescrever `AGENTS.md` do repo com o `AGENTS.md` do Ponytail — Ponytail entra como softskill (`.gsd/skills/ponytail/`), não como substituto.
+- Não commitar `.gsd-graph/` (regenerável) nem `.claude/` (runtime local, já gitignored).
+- Não rodar `gsd-autonomous` sem plano validado (Regra 3).

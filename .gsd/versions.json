@@ -1,0 +1,17 @@
+{
+  "gsd_core": "1.24.0",
+  "gsd_graph": "0.4.0",
+  "gsd_path": "1.7.1",
+  "gsd_pi": "1.23.0",
+  "gsd_loop": "0.4.1",
+  "gsd_browser": "0.2.2",
+  "ponytail": "5.3.3",
+  "node_min": "22.0.0",
+  "gsd_core_node_min": "24.0.0",
+  "installed_at": "2026-12-08",
+  "roadmap": "https://opengsd.net/roadmap",
+  "ponytail_install": "https://github.com/DietrichGebert/ponytail/blob/main/INSTALL.md",
+  "harness_docs_kb": "https://github.com/camillanapoles/harness-docs-kb",
+  "harness_iacm_fork": "https://github.com/camillanapoles/harness-IaCM-infra-workspace-agentic",
+  "harness_upstream": "https://github.com/harness/harness"
+}

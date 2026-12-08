@@ -1,0 +1,33 @@
+name: GSD Foundation
+
+# Verificação autônoma da fundação GSD + Ponytail (gate de sessão em CI).
+# Roda em todo PR/push: instala do zero, sincroniza o grafo e valida o gate.
+# Complementa o ci.yml (Go: build/test/check:specs) — aqui é Node: GSD + grafo.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gsd:
+    name: GSD + Ponytail gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24' # GSD Core pede >=24, GSD Graph pede >=22
+
+      - name: Install foundation (GSD Core + Graph + Ponytail)
+        run: ./scripts/gsd-install.sh
+
+      - name: Verify gate (both present + interoperable)
+        run: ./scripts/gsd-verify.sh
+
+      - name: Graph freshness (sync + status)
+        run: |
+          ./scripts/gsd-graph-sync.sh
+          npx -y @opengsd/gsd-graph@0.4.0 status

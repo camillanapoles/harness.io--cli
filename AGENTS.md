@@ -298,3 +298,12 @@ Default to zero comments; most functions need none. If one is warranted, keep it
 - **`columns` on `get`**: Ignored. Use `fields_subset` on the endpoint to filter `get` output.
 - **gRPC oneof fields**: Include all variants in `??` chain (entity_type, event_type, metric_type, view_type, relationship_type, config_type).
 - **Adding a core flag** (a root flag or a built-in flag wired per verb/endpoint, not a per-command spec flag): also add it to `coreFlagTable` in `pkg/registry/flag.go`, marking `Bool: true` if it takes no value argument. That table is the single source of truth for recognizing core flags and their shape when scanning raw args (e.g. `SuggestRootCommand`).
+
+## GSD + Ponytail (fundação do workspace)
+
+This workspace runs on **GSD** (orchestration by phases) with **Ponytail** as a softskill (smallest complete change). Read `.gsd/GSD.md` first, then `.gsd/STATE.md`, then `.gsd/ORCHESTRATION.md`.
+
+- **Session gate:** run `scripts/gsd-verify.sh` before any work. Both GSD and Ponytail must be present — do not proceed without both. Install with `scripts/gsd-install.sh`.
+- **Phase loop:** discuss → plan → execute → verify → ship (`.planning/`). `gsd-autonomous` only after a validated plan.
+- **Knowledge first:** ask the graph before reading files — `gsd-graph ask "<question>"` (store: `.gsd-graph/graph.v1.json`, human index: `.gsd/knowledge/README.md`). Re-sync with `scripts/gsd-graph-sync.sh` after doc changes.
+- **Ponytail softskill:** canonical skills in `.gsd/skills/ponytail*/` (active in `.claude/skills/`). It constrains *how* each phase executes; GSD constrains *what/when*. Never overwrite this `AGENTS.md` with Ponytail's `AGENTS.md`.

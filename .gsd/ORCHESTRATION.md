@@ -1,0 +1,64 @@
+# ORCHESTRATION — modelo de anexo (instrução + memória para o GSD)
+
+> Este é o "anexo" do projeto: como o harness-cli **deve** ser orquestrado. Instrução normativa + memória de decisões. Lido junto com `GSD.md` e `STATE.md`.
+
+## 1. Instrução (como orquestrar)
+
+### 1.1 Papéis (agentes GSD × domínios Harness)
+
+| Agente GSD | Responsabilidade | Domínio Harness |
+|---|---|---|
+| `gsd-discuss-phase` | Capturar decisões antes de planejar | Escopo do módulo (core vs module) |
+| `gsd-plan-phase` | Decompor em planos de contexto fresco | `pkg/spec/<m>.spec.yaml` + `modules/<m>/` |
+| `gsd-execute-phase` | Executar em ondas (Ponytail ativo) | Specs, Go, help.txt, testes |
+| `gsd-verify-work` | Caminhar pelo construído, corrigir | `task check:specs`, `go test`, `harness get noun` |
+| `gsd-ship` | PR + arquivar fase | GitHub PR, CODEOWNERS |
+| `gsd-autonomous` | discuss→plan→execute por fase | Só com plano validado (GSD.md Regra 3) |
+| `gsd-graph` (skill) | Perguntar pelo grafo antes de ler arquivos | `.gsd-graph/graph.v1.json` |
+
+### 1.2 Gates (nenhuma fase pula)
+
+1. **Gate de entrada:** `scripts/gsd-verify.sh` passa (GSD + Ponytail presentes).
+2. **Gate de plano:** `PLAN.md` da fase aprovado antes de `execute`/`autonomous`.
+3. **Gate de verificação:** `task check:specs` + testes do módulo passam; `gsd-graph sync` rodado.
+4. **Gate de ship:** PR respeita PR scope (módulo **ou** core) e CODEOWNERS.
+
+### 1.3 Fluxo de conhecimento (doc → knowledge → CLI)
+
+```
+docs/*.md + README + AGENTS + *.spec.yaml
+        │  gsd-graph sync (offline, determinístico)
+        ▼
+.gsd-graph/graph.v1.json  (371 nós, 80 triplas, citações com arquivo:linha)
+        │  gsd-graph ask / why / query
+        ▼
+decisões de fase (discuss/plan) com citação
+        │  spec + código + teste
+        ▼
+harness <verb> <noun>  (CLI entrega o conhecimento)
+```
+
+### 1.4 Alinhamento Harness OSS
+
+- **Fork:** `camillanapoles/harness-IaCM-infra-workspace-agentic` (fork de `harness/harness`, `cnmfs/main`) — referência para IaCM (`iacm.spec.yaml`), GitOps (`gitops.spec.yaml`), CI/CD (`ci/cd/pipeline.spec.yaml`), code (`code.spec.yaml`).
+- **harness-docs-kb:** privado (403) — metodologia-base pendente. Quando liberar: `gsd-graph sync --corpus <kb>` e revisão deste anexo.
+- **Produção incremental autônoma:** uma fase = um incremento verificável. Sem big-bang. Cada incremento atualiza `STATE.md` + grafo.
+
+### 1.5 Ponytail como softskill (como compõe)
+
+- Ponytail (`full` por padrão) roda **dentro** de cada fase de execute: menor diff completo, stdlib antes de dependência, sem abstração não pedida, teste pequeno para lógica não-trivial.
+- Níveis: `lite` (nomeia a opção menor), `full` (regras), `ultra` (questiona o pedido). Troca: `/ponytail lite|full|ultra`.
+- Skills: `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help` (`.gsd/skills/`).
+
+## 2. Memória (decisões registradas)
+
+| Data | Decisão | Motivo |
+|---|---|---|
+| 2026-12-08 | Core + Graph instalados; Pi/Loop/Browser/Path sob demanda | Menor completo (Ponytail); resto sem uso imediato |
+| 2026-12-08 | Ponytail como softskill, sem sobrescrever `AGENTS.md` | `AGENTS.md` do repo é o guia Harness; Ponytail é camada de execução |
+| 2026-12-08 | `.gsd/` commitado; `.gsd-graph/` e `.claude/` gitignored | Continuidade versionada, runtime regenerável |
+| 2026-12-08 | harness-docs-kb tratado como bloqueio, não inventado | Repo privado (403); base temporária = docs do repo + fork público |
+
+## 3. Como este anexo evolui
+
+Toda decisão nova entra na tabela de memória com data + motivo. Mudança de instrução exige atualizar `GSD.md` junto. Anexo e regras nunca divergem.

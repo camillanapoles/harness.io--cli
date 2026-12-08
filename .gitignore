@@ -25,3 +25,4 @@ dry-run-output/
 .claude/
 .cursor/
 devhome/
+.gsd-graph/
