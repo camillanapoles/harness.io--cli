@@ -61,7 +61,7 @@ jobs:
           echo "## Contrato OSS (/api/v1)" >> "$GITHUB_STEP_SUMMARY"
           echo "| Path | Status |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for p in /api/v1/system/info /api/v1/repos /api/v1/user; do
+          for p in /api/v1/user /api/v1/spaces /api/v1/repos /api/v1/zzz-control /api/v1/system/info; do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
             BODY=$(curl -s "http://localhost:3000$p" | head -c 120)
             echo "OSS  $p -> HTTP $CODE  body: $BODY" >> oss-compat-report.txt
@@ -77,12 +77,15 @@ jobs:
           echo "## Contrato Cloud (/code/api/v1 — o que os specs usam)" >> "$GITHUB_STEP_SUMMARY"
           echo "| Path | Status | Significado |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for p in /code/api/v1/repos /gateway/code/api/v1/repos /ng/api/accounts; do
+          # /zzz-nonexistent é o controle: se ele também der 200, o servidor tem catch-all
+          # e os 200 acima nao provam existencia de rota.
+          for p in /code/api/v1/repos /gateway/code/api/v1/repos /ng/api/accounts /zzz-nonexistent-control; do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
             MEANING="não existe no OSS"
             [ "$CODE" = "200" ] && MEANING="existe"
             echo "CLOUD $p -> HTTP $CODE ($MEANING)" >> oss-compat-report.txt
-            echo "::notice title=Cloud $p::HTTP $CODE ($MEANING)" 
+            BODY2=$(curl -s "http://localhost:3000$p" | head -c 80)
+            echo "::notice title=Cloud $p::HTTP $CODE | $BODY2" 
             echo "| \`$p\` | $CODE | $MEANING |" >> "$GITHUB_STEP_SUMMARY"
           done
 
