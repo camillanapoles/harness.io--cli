@@ -3,21 +3,20 @@ name: GSD Observer
 # Observador autônomo de continuidade.
 # Roda diariamente (06:00 UTC), a cada push em main e sob demanda.
 # Instala do zero, roda o gate e sincroniza o grafo.
-# Registra o status em .gsd/observer-status.md (commit só quando muda)
-# e no job summary. Falha (vermelho) = alerta. Issues estão desabilitadas
-# neste repo, então o alerta é o próprio run + o arquivo de status.
+#
+# Alerta: o próprio status do run (vermelho) + job summary + artifact.
+# Este repo tem issues desabilitadas e main protegido (push direto bloqueado),
+# então não usamos issue nem commit: status vai em artifact com retenção.
 
 on:
   schedule:
     - cron: '0 6 * * *'
   push:
     branches: [main]
-    paths-ignore:
-      - '.gsd/observer-status.md' # evita loop: status commit não redispara
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   observe:
@@ -47,6 +46,7 @@ jobs:
           npx -y @opengsd/gsd-graph@0.4.0 status
 
       - name: Write status + summary
+        if: always()
         run: |
           if [ "${{ steps.verify.outcome }}" = "success" ] && [ "${{ steps.graph.outcome }}" = "success" ]; then
             RESULT="PASS"
@@ -54,36 +54,43 @@ jobs:
             RESULT="FAIL"
           fi
           NODES=$(npx -y @opengsd/gsd-graph@0.4.0 status 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('node_count','?'))" 2>/dev/null || echo "?")
+          TRIPLES=$(npx -y @opengsd/gsd-graph@0.4.0 status 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('triple_count','?'))" 2>/dev/null || echo "?")
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          mkdir -p .gsd
           {
             echo "# GSD Observer — status"
             echo ""
-            echo "Última verificação: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "Resultado: **$RESULT**"
-            echo "Grafo: $NODES nós"
-            echo "Run: $RUN_URL"
+            echo "- Verificado em (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- Resultado: **$RESULT**"
+            echo "- Gate (GSD + Ponytail): ${{ steps.verify.outcome }}"
+            echo "- Grafo: ${{ steps.graph.outcome }} — $NODES nós / $TRIPLES triplas"
+            echo "- Run: $RUN_URL"
+            echo "- Trigger: ${{ github.event_name }}"
           } > .gsd/observer-status.md
           {
             echo "## GSD Observer: $RESULT"
             echo ""
-            echo "- Grafo: $NODES nós"
-            echo "- Run: $RUN_URL"
+            echo "| Item | Valor |"
+            echo "|---|---|"
+            echo "| Gate (GSD + Ponytail) | ${{ steps.verify.outcome }} |"
+            echo "| Grafo | ${{ steps.graph.outcome }} — $NODES nós / $TRIPLES triplas |"
+            echo "| Trigger | ${{ github.event_name }} |"
+            echo "| Run | $RUN_URL |"
+            echo ""
+            echo "Histórico: ver artifact \`gsd-observer-status\` (90 dias)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Commit status if changed
-        run: |
-          git config user.name "gsd-observer"
-          git config user.email "gsd-observer@users.noreply.github.com"
-          git add .gsd/observer-status.md
-          if git diff --cached --quiet; then
-            echo "Status inalterado — sem commit."
-          else
-            git commit -m "chore(gsd): observer status"
-            git push
-          fi
+      - name: Upload status artifact (histórico)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gsd-observer-status
+          path: .gsd/observer-status.md
+          retention-days: 90
+          if-no-files-found: ignore
 
       - name: Fail as alert if gate/graph failed
         if: steps.verify.outcome == 'failure' || steps.graph.outcome == 'failure'
         run: |
-          echo "Observer: continuidade FALHOU — ver .gsd/observer-status.md e o run acima."
+          echo "::error::Observer: continuidade FALHOU — ver summary e artifact gsd-observer-status."
           exit 1
