@@ -49,3 +49,22 @@
 **Nenhum gap crítico fechado nesta fase.** G1 (fork) é o único gap de alta prioridade, mas exige verificar o endpoint SaaS antes de specar (golden rule: discover before construct — sem adivinhar path). Nenhuma mudança de spec às cegas. Backlog G1–G9 registrado para fase futura com acesso à referência de API SaaS.
 
 **Por que não specar G1 agora:** o CLI targeta endpoints SaaS (`/gateway/...`, `/code/api/v1/...`), não a API do fork. Sem a referência do endpoint SaaS para fork, escrever o spec seria adivinhar — viola a regra de descoberta do `AGENTS.md`. O próximo passo é obter a referência (docs SaaS ou `harness get noun` em ambiente autenticado) e então specar.
+
+---
+
+## G1 FECHADO (2026-12-08) — fork especado
+
+**Descoberta antes de construir** (golden rule respeitada):
+1. Fork OSS: `POST /api/v1/repos/{repo_ref}/fork` e `/fork-sync` em `app/router/api.go:416-417`; corpo em `app/api/controller/repo/create_fork.go` → `{parent_ref, identifier, fork_branch}`.
+2. SaaS: confirmado na API reference — `POST /code/api/v1/repos/{repo_identifier}/fork` (mesmo corpo) e `POST .../fork-sync` (`{branch, branch_commit_sha, branch_upstream}`). Flag `CODE_FORK_ENABLED`.
+
+**Gramática** (per `docs/verb-variants.md`: estado = `create`, ação = `execute`; variant < noun):
+- `harness create repository:fork <repo_id> --set identifier=<fork_id> parent_ref=<space_ref> [fork_branch=<branch>]`
+- `harness execute repository:fork_sync <fork_id> --set branch=<b> branch_commit_sha=<sha> [branch_upstream=<b>]`
+
+**Implementação:**
+- `pkg/spec/code.spec.yaml`: 2 comandos + nouns `fork`/`fork_sync` (fields_noun) + `default_branch`/`is_public` com `mutable_on: create` + seção no `help_text`.
+- Sem Go novo — 100% spec (set-fields usa `MutableFieldsFor(noun, create)`).
+- Validação estrutural local OK (68 comandos, sem duplicata); `task check:specs` roda no CI (Go indisponível no sandbox).
+
+**Backlog restante:** G2 merge_queue, G3 rebase/squash/revert, G4 auto_merge — mesmo padrão de descoberta (OSS router + API reference) antes de specar.
