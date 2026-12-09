@@ -37,22 +37,7 @@ jobs:
         run: ./bin/harness get server:status || true
 
       - name: Start OSS via the CLI
-        id: start
-        continue-on-error: true
-        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data > /tmp/start.log 2>&1; echo "exit=$?" >> /tmp/start.log; cat /tmp/start.log
-
-      - name: Report start outcome
-        run: |
-          set -e
-          OUT=$(cat /tmp/start.log)
-          # Escapa % e newlines para o formato de workflow command do GitHub.
-          MSG=$(printf '%s' "$OUT" | tr '\n' '~' | tr -d '%' | head -c 1000)
-          echo "::error title=server:start outcome::$MSG"
-          echo "---- docker ----"
-          docker ps -a | head -n 10 || true
-          echo "---- logs ----"
-          docker logs harness-oss 2>&1 | tail -n 30 || true
-          exit 1
+        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
 
       - name: server:status after start
         run: ./bin/harness get server:status
