@@ -120,6 +120,19 @@ pode recompilar mais barato do que baixar.
 `specs` passou a compilar por conta própria e o caminho crítico virou o mais
 longo entre jobs independentes, não a soma de dois.
 
+### Resultado final medido
+
+| Configuração | Makespan |
+|---|---|
+| Job único, série | 84 s |
+| 7 jobs, `specs` atrás do artefato | **117 s** (pior) |
+| 7 jobs, todos independentes | **74 s** |
+
+O gargalo restante é `Unit tests` (56 s, `-race` em todo o repositório), e ele
+não é cacheável: `-count=1` existe justamente para não reaproveitar resultado.
+Paralelizar testes por pacote seria o próximo ganho, mas só com dados — a
+distribuição de tempo por pacote ainda não foi medida.
+
 **Limite honesto:** em chave de cache **fria** o `GOCACHE` não ajuda; ele paga
 da segunda execução com as mesmas fontes. É por isso que a chave é por conteúdo
 e não por commit — commits que mexem só em docs reaproveitam o build inteiro.
