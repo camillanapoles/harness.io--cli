@@ -213,11 +213,26 @@ jobs:
           fi
           exit $RC
 
+      # The blob storage that serves both job logs and artifact downloads answers
+      # EOF here, so neither the log nor the artifact body is retrievable. The
+      # one thing that does come back through the API is the artifact NAME and
+      # its size — so the preflight verdict is encoded in the name itself. That
+      # is crude, and it is the only channel that has worked.
+      - name: Publish preflight verdict as the artifact name
+        if: always()
+        run: |
+          VERDICT=$(grep -E '^    FAILED|^    ok ' preflight.log 2>/dev/null | tail -1 | tr -d ' ' | head -c 20)
+          [ -n "$VERDICT" ] || VERDICT=no-output
+          STEP=$(grep -E '^==> ' preflight.log 2>/dev/null | tail -1 | tr -d '=>\[*m' | tr -cd 'a-zA-Z0-9' | head -c 16)
+          [ -n "$STEP" ] || STEP=unknown
+          echo "PREFLIGHT_VERDICT=${STEP}_${VERDICT}" >> "$GITHUB_ENV"
+          echo "::notice title=preflight verdict::step=$STEP result=$VERDICT"
+
       - name: Upload preflight output
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: preflight-log
+          name: preflight-${{ env.PREFLIGHT_VERDICT || 'no-output' }}
           path: preflight.log
           if-no-files-found: error
           retention-days: 3
