@@ -323,4 +323,4 @@ This workspace runs on **GSD** (orchestration by phases) with **Ponytail** as a 
 - **Session gate:** run `scripts/gsd-verify.sh` before any work. Both GSD and Ponytail must be present — do not proceed without both. Install with `scripts/gsd-install.sh`.
 - **Phase loop:** discuss → plan → execute → verify → ship (`.planning/`). `gsd-autonomous` only after a validated plan.
 - **Knowledge first:** ask the graph before reading files — `gsd-graph ask "<question>"` (store: `.gsd-graph/graph.v1.json`, human index: `.gsd/knowledge/README.md`). Re-sync with `scripts/gsd-graph-sync.sh` after doc changes.
-- **Ponytail softskill:** canonical skills in `.gsd/skills/ponytail*/` (active in `.claude/skills/`). It constrains *how* each phase executes; GSD constrains *what/when*. Never overwrite this `AGENTS.md` with Ponytail's `AGENTS.md`.
+- **Ponytail workspace plugin:** upstream checkout pinned to `v5.3.3` in `.claude/plugins/ponytail`, enabled by `.claude/settings.json`. Its hooks/skills constrain *how* each phase executes; GSD constrains *what/when*. Review/trust hooks in the host when prompted. Never overwrite this `AGENTS.md` with Ponytail's upstream `AGENTS.md`.

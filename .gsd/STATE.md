@@ -1,36 +1,38 @@
 # STATE — memória do workspace (atualizar a cada sessão)
 
-Última atualização: 2026-12-08 · Branch: `arena/4187d4d0-harness-io-cli` (base `562b6e9`)
+Última atualização: 2026-12-09 · Branch: `arena/babe8cd9-harness-io-cli` (base `b5f64e4f29c8a359d98a0d7638d3b5b3dc4cd737`)
 
 ## Fundação (concluído)
 
 - [x] GSD Core 1.24.0 instalado localmente (`--local --claude --profile=core`) — verificado em sandbox
-- [x] GSD Graph 0.4.0 sincronizado — 553 nós, 80 triplas, 33 fontes (`AGENTS.md`, `README.md`, `docs/`)
-- [x] Ponytail 5.3.3 vendored como softskill (`.gsd/skills/ponytail*`, 6 skills, MIT)
+- [x] GSD Graph 0.4.0 sincronizado — auditoria final 2026-12-09: 867 nós, 81 triplas, 52 fontes (corpus `.gsd/`, `.planning/`, `AGENTS.md`, `README.md`, `docs/`); 46 itens permanecem na fila de revisão.
+- [x] Ponytail 5.3.3 fornecido pelo clone upstream como plugin de projeto (`.claude/plugins/ponytail`, tag `v5.3.3`); sem skills vendorizadas concorrentes em `.gsd/skills/`
 - [x] Regras + continuidade criadas (`.gsd/GSD.md`), roadmap (`.gsd/ROADMAP.md`), orquestração (`.gsd/ORCHESTRATION.md`)
-- [x] Gate de verificação criado (`scripts/gsd-verify.sh`) — GSD + Ponytail, exit 1 se faltar
+- [x] Gate `scripts/gsd-verify.sh` valida GSD Core + clone/manifest/settings do Ponytail + grafo
 - [x] Conhecimento convertido (`.gsd/knowledge/README.md` + `.gsd-graph/graph.v1.json`)
 
-## Em andamento
+## Estado atual
 
-- [ ] Milestone 1 (GSD): alinhar specs IaCM/GitOps/CI/CD deste CLI com o fork `harness-IaCM-infra-workspace-agentic` — aguardando `gsd-plan-phase` (discuss → plan → execute → verify → ship)
+- **Milestone 1: concluído** (2/2 fases, 4/4 planos). Alinhamento IaCM/GitOps/CI/CD e code com o fork documentado; G1 fechado.
+- **Milestone 2 (OSS flavor): fases 1 e 2 concluídas; fase 3 pendente.** Adapter e módulos OSS estão implementados; fluxo real login/status/CRUD/restart foi exercitado segundo `.planning/STATE.md`. O plano de prova E2E completa (incluindo PR e ausência de credenciais Cloud) ainda precisa ser formalizado/executado.
+- **Tooling workspace (fase 05): concluído com limite de host.** Ponytail vem do clone upstream `v5.3.3` e está habilitado via `.claude/settings.json`; GSD Core permanece o framework. Plugin configurado no disco, mas trust/ativação efetiva não foi testada sem Claude Code CLI.
+- **Bloqueio de produto para fechar fase 3:** política de espaço OSS. A divergência está medida em `.planning/phases/04-oss-modules/04-DIVERGENCES.md`; decidir e documentar se `space` vem do perfil/flag/default ou auto-descoberta, sem assumir comportamento.
+- `harness-docs-kb` continua inacessível (HTTP 403, registrado anteriormente); usar apenas docs deste repo + fork público até acesso ser liberado.
 
-## Bloqueios
+## Próximos passos (continuidade)
 
-- **harness-docs-kb é privado (HTTP 403).** Não foi possível ler a metodologia-base nem sincronizar. Workaround ativo: docs deste repo + fork IaCM público + roadmap OpenGSD. Ação: liberar acesso ao repo (ou espelhar conteúdo) e então rodar `gsd-graph sync --corpus <kb>` + atualizar `.gsd/knowledge/`.
+1. `scripts/gsd-verify.sh` e `scripts/gsd-graph-sync.sh` (gates atualizados nesta sessão).
+2. Resolver a decisão de espaço OSS e registrá-la em `.planning/PROJECT.md`/fase correspondente.
+3. Criar/validar contexto e plano GSD para fase 3; não executar `gsd-autonomous` sem plano aprovado.
+4. Executar a prova E2E OSS (CRUD de repository + PR, sem credenciais Cloud), validar contrato/specs e testes no CI; registrar resumo/verificação e atualizar ambos os estados.
+5. Quando `harness-docs-kb` liberar, sincronizar corpus e revisar conhecimento/plano.
 
-## Próximos passos (ordem)
+## Ambiente verificado nesta sessão
 
-1. `scripts/gsd-verify.sh` (gate) → `gsd-discuss-phase` do Milestone 1
-2. `gsd-plan-phase` → validar plano → `gsd-autonomous` (Regra 3)
-3. Por fase: spec → build (`task build`) → `task check:specs` → `gsd-graph sync` → atualizar este arquivo
-4. Quando harness-docs-kb liberar: sincronizar KB → grafo → revalidar plano
-
-## Ambiente
-
-- Node v22.22.3 (GSD Core pede ≥24 — funciona, com aviso; GSD Graph pede ≥22 — ok)
-- Go **não** disponível no sandbox — build/teste do CLI deve rodar em CI ou máquina local (`task build`, `task check:specs`, `go test ./...`)
-- `.gsd-graph/` é gitignored (regenerável). `.claude/` é gitignored (runtime local).
+- Node v22.22.3 / npm 10.9.8. GSD Core 1.24.0 pede Node ≥24; instalou e funcionou, com aviso `EBADENGINE`. GSD Graph 0.4.0 pede Node ≥22.
+- GSD Graph: 867 nós, 81 triplas, 52 fontes; status `stale=false`, `projection_stale=false` após `repair`. Há 46 itens em `review_queue`; mantidos pendentes, sem aceitação em lote.
+- Go e `task` não estão disponíveis neste sandbox; build/testes Go devem ser validados no CI ou em máquina com Go (`task build`, `task check:specs`, `go test ./...`).
+- `.gsd-graph/` é ignorado (regenerável). `.claude/` é runtime ignorado, exceto `.claude/settings.json`, versionado para habilitar o plugin local.
 
 ## Planejamento Milestone 1 (2026-12-08)
 
@@ -89,11 +91,29 @@ Fluxo GSD Core seguido: `spec-phase` → `plan-phase` → `execute-phase` → `v
   - `Flavor` propagado: `config.Profile` → `auth.ResolvedAuth` → `client`
   - 20 testes; CI 4/4 verde no commit `a01de81`
   - Bug do linter (ST1005) capturado pela verificação e corrigido
-- [ ] **Fase 2 (OSS-capable modules)**: `code` operando contra `/api/v1` — próxima
-- [ ] **Fase 3 (E2E proof)**: CI com `create repository`/`list repository` reais contra OSS
+- [x] **Fase 2 (OSS-capable modules): COMPLETA** — divergências reais do servidor OSS foram medidas e registradas; auth status, CRUD/restart e caminhos de repository têm evidência no `.planning/STATE.md` e nas verificações da fase.
+- [ ] **Fase 3 (E2E proof): PENDENTE** — falta formalizar/validar plano e fechar a decisão de espaço OSS; depois provar CRUD + PR sem credenciais Cloud.
+
 - [x] **Fase 2 do M2 (OSS-capable modules) COMPLETA com divergências medidas**:
   - `auth login --flavor oss` (token opaco, sem account, http local) → `auth status` rc=0
   - `SetAuthHeader` com Bearer e sem `Harness-Account` em oss
   - `04-DIVERGENCES.md`: OSS exige `parent_ref` (espaço) — decisão pendente do usuário
   - 5 erros reais capturados pelo e2e e corrigidos (escopo flavor, http, path relativo, etc.)
 - [ ] **Fase 3 do M2 (E2E proof)**: depende da decisão de espaço (--space | profile | autodiscover)
+
+## Auditoria inicial e continuidade (2026-12-09, antes da migração de plugin)
+
+- GSD Core 1.24.0 instalado neste workspace via `scripts/gsd-install.sh`; Ponytail 5.3.3 ativo com seis skills. Gate `scripts/gsd-verify.sh`: **PASS**.
+- GSD Graph sincronizado e projeção reparada: 840 nós, 81 triplas, 55 fontes; grafo sem stale. 45 itens aguardam revisão manual.
+- Fase 2 do M2 está concluída conforme evidências atuais de `.planning/STATE.md`; o estado antigo que a marcava como próxima foi corrigido. Próximo passo é decisão de produto sobre espaço OSS, seguida de contexto/plano validado para fase 3.
+- Limites desta sessão: Node 22 instalou Core com aviso de engine (requisito ≥24); Go/task/Docker ausentes, portanto sem alegação de build, teste Go ou E2E local.
+
+## Migração Ponytail para plugin upstream (2026-12-09)
+
+- [x] Plano/contexto/summary/verificação: `.planning/phases/05-ponytail-plugin/`.
+- [x] Clone local `.claude/plugins/ponytail` na tag upstream `v5.3.3`; `.claude/settings.json` habilita o marketplace/plugin local.
+- [x] Instalador e gate atualizados; antigas skills vendorizadas removidas; cópias runtime idênticas migradas sem sobrescrever customizações.
+- [x] GSD Core 1.24.0 mantido como framework; `scripts/gsd-verify.sh` e sincronização do grafo passaram.
+- [ ] Confirmar trust/ativação do plugin ao abrir Claude Code (host CLI ausente neste sandbox).
+- Grafo após remoção das skills duplicadas e atualização dos docs: 867 nós, 81 triplas, 52 fontes; 46 itens permanecem para revisão manual.
+- Nota: ledger Ponytail escreve métricas localmente em `~/.config/ponytail/band/` por padrão; webhook permanece opcional/vazio.

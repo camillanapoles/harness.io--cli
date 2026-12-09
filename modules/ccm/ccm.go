@@ -10,7 +10,11 @@ import (
 	"github.com/harness/cli/v3/pkg/registry"
 )
 
-const budgetUpdateBodyFnID = "ccm_budget_update_body"
+const (
+	budgetUpdateBodyFnID          = "ccm_budget_update_body"
+	groupAmountBodyFnID           = "ccm_budget_group_amount_body"
+	costCategoryParentIdsBodyFnID = "ccm_cost_category_parent_ids_body"
+)
 
 // PUT /budgets/{id} answers 500 when the derived scope keys that GET returns are sent back.
 var budgetScopeDerivedKeys = []string{"entityIds", "entityNames", "budgetScopeType"}
@@ -18,6 +22,8 @@ var budgetScopeDerivedKeys = []string{"entityIds", "entityNames", "budgetScopeTy
 // ModuleInit registers CCM body transforms. Commands are declared in ccm.spec.yaml.
 func ModuleInit(reg registry.ModuleRegistrar) {
 	reg.RegisterBodyTransformFn(budgetUpdateBodyFnID, budgetUpdateBody)
+	reg.RegisterBodyFn(groupAmountBodyFnID, groupAmountBody)
+	reg.RegisterBodyFn(costCategoryParentIdsBodyFnID, costCategoryParentIdsBody)
 }
 
 func budgetUpdateBody(_ *cmdctx.Ctx, body any) (any, error) {
@@ -31,4 +37,32 @@ func budgetUpdateBody(_ *cmdctx.Ctx, body any) (any, error) {
 		}
 	}
 	return m, nil
+}
+
+// groupAmountBody is the bare id array aggregatedAmount expects; the ids are budgets or
+// groups depending on which flag was given.
+func groupAmountBody(ctx *cmdctx.Ctx) (any, error) {
+	ids, err := groupAmountIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func groupAmountIDs(ctx *cmdctx.Ctx) ([]string, error) {
+	budgets := cmdctx.GetStringSlice(ctx.FlagValues, "budget-id")
+	groups := cmdctx.GetStringSlice(ctx.FlagValues, "group-id")
+	switch {
+	case len(budgets) > 0 && len(groups) > 0:
+		return nil, fmt.Errorf("--budget-id and --group-id cannot be combined")
+	case len(budgets) > 0:
+		return budgets, nil
+	case len(groups) > 0:
+		return groups, nil
+	}
+	return nil, fmt.Errorf("one of --budget-id or --group-id is required")
+}
+
+func costCategoryParentIdsBody(ctx *cmdctx.Ctx) (any, error) {
+	return []string{ctx.ParentId}, nil
 }
