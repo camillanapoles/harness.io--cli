@@ -247,6 +247,35 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 			resolvedIdentity.UserType = config.UserTypeUser
 			resolvedIdentity.UserID = uuid
 		}
+	} else if auth.IsOSSFlavor(resolved.Flavor) {
+		// Harness Open Source has no /ng/api and no token/validate endpoint: the
+		// token is opaque and cannot be introspected. The authoritative check is
+		// the one the server itself answers — GET /api/v1/user — which is also
+		// what proves the profile actually works.
+		//
+		// Validating against Cloud here was worse than useless: `auth login
+		// --flavor oss` accepted the token and the next command rejected it by
+		// asking a different server.
+		user, uerr := fetchOSSUser(resolved)
+		if uerr != nil {
+			r.Status.User = checkResult{OK: false, Error: uerr.Error()}
+			r.Status.Account = skip
+			r.Status.Org = &skip
+			r.Status.Project = &skip
+			return r
+		}
+		if user != nil {
+			r.UserEmail = user.Email
+			resolvedIdentity.Email = user.Email
+			resolvedIdentity.UserID = user.UID
+			resolvedIdentity.UserType = config.UserTypeUser
+		}
+		r.Status.User = checkResult{OK: true}
+		// OSS has no account/org/project: reporting them as "skipped" is the
+		// honest answer, not an empty value that looks like a failure.
+		r.Status.Account = skip
+		r.Status.Org = &skip
+		r.Status.Project = &skip
 	} else {
 		// Validate the PAT token first — this is authoritative for auth failure.
 		validTo, err := fetchTokenValidTo(resolved)
@@ -908,4 +937,46 @@ func jsonInt64At(v any, keys ...string) int64 {
 		return n
 	}
 	return 0
+}
+
+// ossUser is the identity Harness Open Source reports for a token. It is the
+// only identity the server exposes: there is no account, org or project, so a
+// status check must report exactly these fields and nothing invented.
+type ossUser struct {
+	UID         string
+	Email       string
+	DisplayName string
+	Admin       bool
+}
+
+// fetchOSSUser asks the configured OSS server who the token belongs to.
+//
+// GET /api/v1/user is the authoritative check for an OSS profile: it is the
+// same request `harness list repository` makes first, so a green status means
+// the profile actually works, not that some other server likes the token shape.
+//
+// A 401 is a real auth failure and is returned as one. Any other error is also
+// returned, because in a status command an unverifiable credential is not a
+// pass.
+func fetchOSSUser(a *auth.ResolvedAuth) (*ossUser, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
+	defer cancel()
+	// Same client call shape the Cloud path uses (fetchCurrentUser), so the
+	// OSS check inherits URL joining, auth headers and error mapping instead of
+	// hand-rolling an HTTP request that could drift from them.
+	result, _, err := hclient.NewWithAuth(ctx, a).Get("/api/v1/user", nil)
+	if err != nil {
+		return nil, err
+	}
+	uid := jsonAnyAt(result, "uid")
+	if uid == "" {
+		return nil, fmt.Errorf("o servidor OSS respondeu sem uid — token sem identidade")
+	}
+	isAdmin, _ := result.(map[string]any)["admin"].(bool)
+	return &ossUser{
+		UID:         uid,
+		Email:       jsonAnyAt(result, "email"),
+		DisplayName: jsonAnyAt(result, "display_name"),
+		Admin:       isAdmin,
+	}, nil
 }

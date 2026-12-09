@@ -86,6 +86,51 @@ O servidor é a imagem oficial `harness/harness`, montada com:
   invocação e recria o espaço se ele não existir (404). Um perfil antigo ou um
   diretório de dados apagado se auto-recuperam.
 
+## INVARIANTE 2b — como o espaço OSS é escolhido (DECIDIDO, não reabrir)
+
+Em flavor OSS, repositórios vivem num **espaço**. A escolha foi feita,
+implementada e testada. Não é uma pergunta em aberto.
+
+**Modelo:** o espaço é do *profile*, como `org/project` é no Cloud — com
+descoberta e recuperação automáticas. Isto é a opção (b), enriquecida com o que
+a medição exigiu.
+
+Ordem de precedência, do mais para o menos autoritativo
+(`pkg/auth/ossspace.go`, `PickOSSSpace`):
+
+| # | Critério | Por quê |
+|---|---|---|
+| 1 | `--space` explícito no `auth login` | um pedido explícito vence; se o servidor recusar, o erro aparece em vez de ser mascarado |
+| 2 | espaço pessoal (identifier == UID do usuário) | é onde repositórios caem num servidor recém-criado |
+| 3 | espaço chamado `default` | o nome convencional |
+| 4 | o único espaço do usuário | sem ambiguidade possível |
+| — | nenhum dos acima | **não adivinha**: devolve o motivo e pede `--space` |
+
+Duas correções que a medição impôs e que qualquer resposta a esta pergunta
+precisa respeitar:
+
+- **Bootstrap (REQ do servidor):** usuário novo do OSS não pertence a espaço
+  nenhum (`memberships = []` — medido). Sem criar o espaço, o primeiro
+  `list repository` retorna 404 e o primeiro `create` retorna 405, erros que
+  parecem permissão e não são. O CLI cria o `default` na primeira necessidade e
+  trata `409` como sucesso.
+- **Auto-verificação:** um espaço configurado é verificado por invocação
+  (`GET /api/v1/spaces/{space}`). Só um `404` explícito prova ausência; `401`,
+  `403` e `405` significam "existe, esta requisição não pode". Um perfil escrito
+  antes do espaço existir se auto-recupera.
+
+**Por que não a opção (a) `--space` obrigatório:** quebraria o fluxo principal
+(o que o dono do projeto pediu: `harness list repository` funcionar contra o
+servidor que o CLI acabou de subir) e transformaria uma decisão de
+infraestrutura em erro de digitação recorrente.
+
+**Por que não a opção (c) "primeiro espaço":** com mais de um espaço, "primeiro"
+é ordem de API, não intenção — imprevisível de forma silenciosa. A regra acima
+só aceita "o único espaço" quando realmente existe um único.
+
+Testes: `pkg/auth/ossspace_test.go` (7 casos), `pkg/auth/ossspacebootstrap_test.go`
+(6 casos). E2E real: `oss-e2e.yml` cria, lê e lista contra `harness/harness`.
+
 ## INVARIANTE 3 — o objetivo é ser server + client
 
 O objetivo declarado pelo dono do projeto:
