@@ -45,6 +45,8 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 	projectID := cmdctx.GetString(ctx.FlagValues, "project")
 	noValidate := cmdctx.GetBool(ctx.FlagValues, "no-validate")
 	sso := cmdctx.GetBool(ctx.FlagValues, "sso")
+	// Server family: empty/cloud keeps Cloud behavior; oss targets Harness Open Source.
+	flavor := cmdctx.GetString(ctx.FlagValues, "flavor")
 
 	const defaultAPIURL = "https://app.harness.io"
 
@@ -187,7 +189,6 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 		// Harness Open Source has its own token shape and no account concept.
 		// A `flavor: oss` profile therefore skips PAT-format and account checks,
 		// but only after the user asked for it explicitly.
-		flavor := cmdctx.GetString(ctx.FlagValues, "flavor")
 		ossLogin := auth.IsOSSFlavor(flavor)
 
 		if !ossLogin {
