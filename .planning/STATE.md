@@ -25,14 +25,15 @@ montar, cachear e recuperar, não reimplementar.
 
 ## Current Position
 
-Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE, contract now measured and enforced
+Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE and now proven end to end
 Plan: 1 of 1 in current phase
 Status: o contrato HTTP do OSS está medido, versionado e verificado em CI; o CLI
-        descobre/cria o espaço sozinho; `list repository` tem caminho provado
-Last activity: 2026-12-08 — contrato medido (probe), CI consolidado de 5→1 workflow
+        descobre/cria o espaço sozinho; `list repository` tem caminho provado; e o
+        ciclo login → auth status → CRUD → restart passou num servidor OSS real
+Last activity: 2026-12-08 — `OSS End-to-End` verde (run 48219190057, commit dcb8ddc)
 
-Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente; o e2e com PR
-real contra o OSS ainda não foi provado.
+Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente. O bloco de
+          autenticação OSS está fechado: login, status e identidade provados.
 
 ## Performance Metrics
 
@@ -41,6 +42,12 @@ real contra o OSS ainda não foi provado.
 - Average duration: —
 
 ## Decisions Made
+
+- **`auth status` de um perfil OSS verifica só o que o OSS tem.** Account, org e
+  project não existem lá; o status os marca `skipped` e retorna antes do código
+  Cloud. Antes disso o CLI aprovava o login e reprovava a si mesmo no comando
+  seguinte, pedindo `/ng/api/accounts/` a um servidor que só serve `/api/v1`.
+  Registrado como INVARIANTE 5 em `.planning/PROJECT.md`, com teste de regressão.
 
 - **Contrato OSS é medido, não inferido** (`pkg/auth/osscontract.json`), e o CI
   falha na divergência (`scripts/verify-oss-contract.py`). Repositório é
