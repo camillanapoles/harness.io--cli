@@ -90,6 +90,32 @@ O CI deve rodar **só o que a mudança afeta**, e nunca dois runs do mesmo workf
 - `changes.yml` é o portão de impacto reutilizável (`workflow_call`) com outputs `go|gsd|oss|docs`.
 - Regra: não desligar o `oss-e2e` para economizar — ele pegou 5 bugs reais. Filtrar, não remover.
 
+## §0 INVARIANTE DE FUNDAÇÃO — leia antes de qualquer trabalho
+
+> Este repositório é um **CLIENT**. Não há server nativo aqui, nunca houve, e
+> nenhum processo deste repo responde a chamadas da API Harness.
+>
+> O **servidor é `harness/harness`** (imagem Docker oficial), montado pelo
+> `harness execute server:start` com volume de dados persistente (cache salvo) e
+> recuperação contínua do estado.
+>
+> **Objetivo:** `harness.io--cli` deve ser **o servidor do harness/harness + o
+> client** — orquestrando, montando, cacheando e recuperando esse servidor, não
+> reimplementando-o.
+>
+> A declaração completa, com a tabela de equívocos que isto resolve, está em
+> `.planning/PROJECT.md`. Este é o arquivo que **não muda**.
+
+Quando estiver em dúvida sobre onde uma responsabilidade mora:
+
+| Pergunta | Resposta |
+|---|---|
+| Falar HTTP com Harness? | Aqui (client). |
+| Servir a API Harness? | No `harness/harness`. Nunca aqui. |
+| Subir/parar/versionar o servidor? | Aqui (`server:*`), delegando ao Docker. |
+| Persistir estado entre execuções? | Volume do container, não memória do CLI. |
+| O servidor não tem o espaço/repo esperado? | O CLI recria o espaço; o resto é contrato (`osscontract.json`). |
+
 ## §10 CI/CD incremental e contrato executável
 
 Regra derivada da auditoria de 2026-12-08 (`.planning/CI-CONTRACT-AUDIT.md`):

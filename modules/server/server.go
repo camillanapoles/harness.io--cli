@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,9 +18,18 @@ import (
 
 // Local Harness Open Source server lifecycle (flavor=oss).
 //
+// THIS REPOSITORY CONTAINS NO SERVER. See .planning/PROJECT.md.
+//
 // The CLI is a client: it speaks to a server. This module gives it the other
 // half — the ability to run the free, open-source server (github.com/harness/harness)
 // locally, so `harness` is usable without the paid Harness Cloud API.
+//
+// What this module is NOT: an embedded Harness server. Nothing here listens on
+// a port or answers a Harness API call. "server:start" mounts the official
+// container (or launches an existing gitness binary) with a persisted data
+// directory, so the server's state survives between invocations — cache saved,
+// state recovered. Being "the server of harness/harness" means orchestrating
+// that process, not reimplementing it.
 //
 // Two ways to run the OSS server are supported, in this preference order:
 //  1. Docker  — the official image harness/harness (recommended)
@@ -59,6 +69,17 @@ func detectRuntime() runtime {
 	return runtime{}
 }
 
+// defaultDataDirFunc returns where the server keeps its state when the caller
+// did not choose. It lives under the user's home so it survives `docker rm`,
+// `server:stop`, and a reboot — the whole point of a persisted volume.
+func defaultDataDirFunc() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ".harness/server-data"
+	}
+	return filepath.Join(home, ".harness", "server-data")
+}
+
 func run(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	out, err := cmd.CombinedOutput()
@@ -94,9 +115,21 @@ Or point the CLI at an already-running server:
 			_, _ = run("docker", "rm", "-f", container)
 		}
 		args := []string{"run", "-d", "--name", container, "-p", port + ":3000"}
-		if dataDir != "" {
-			args = append(args, "-v", dataDir+":/data")
+
+		// Persistence is not optional. Without a volume the container holds the
+		// entire server state in its own filesystem, so removing it (which this
+		// command does on every start, to avoid a name clash) silently destroys
+		// every space, repository and token. That is the "cache saved" invariant
+		// in .planning/PROJECT.md: state must outlive the process.
+		if dataDir == "" {
+			dataDir = defaultDataDirFunc()
+			fmt.Printf("Sem --data: usando o volume persistente %s (o estado sobrevive ao restart)\n", dataDir)
 		}
+		abs, absErr := filepath.Abs(dataDir)
+		if absErr != nil {
+			abs = dataDir
+		}
+		args = append(args, "-v", abs+":/data")
 		args = append(args, image)
 		fmt.Printf("Subindo %s na porta %s…\n", image, port)
 		if out, err := run("docker", args...); err != nil {
@@ -175,6 +208,15 @@ func statusServerHandler(ctx *cmdctx.Ctx) error {
 	if rt.kind != "" {
 		runtimeState = rt.kind + " (" + rt.bin + ")"
 	}
+	// State the boundary every time, because this is where the confusion starts:
+	// "status" of a server this repository does not contain.
+	fmt.Println("Papel:     CLIENT (este repositório não contém servidor Harness)")
+	fmt.Printf("Servidor:  harness/harness (Docker)%s\n", func() string {
+		if rt.kind == "" {
+			return " — não instalado"
+		}
+		return ""
+	}())
 	fmt.Printf("Runtime:   %s\n", runtimeState)
 	fmt.Printf("Endpoint:  %s\n", url)
 

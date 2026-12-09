@@ -1,0 +1,98 @@
+# PROJECT — a fundação que não muda
+
+> **Este arquivo é a fonte da verdade sobre O QUE este repositório é.**
+> Se uma sessão futura, humana ou agente, estiver em dúvida sobre o objetivo,
+> a resposta está aqui e em nenhum outro lugar. Não reescreva as seções
+> marcadas como **INVARIANTE** sem que o dono do projeto peça.
+
+## INVARIANTE 1 — este repositório é um CLIENT
+
+`camillanapoles/harness.io--cli` é um **cliente**. Sempre foi.
+
+Ele fala HTTP com um servidor Harness. Ele **não contém** um servidor Harness.
+Não existe, e nunca existiu, um servidor nativo dentro deste repositório.
+
+A confusão que isto resolve, e que já custou sessões inteiras de trabalho:
+
+| O que as pessoas acham | O que é verdade |
+|---|---|
+| "Este repo tem um server, é só rodar" | **Não tem.** O comando `execute server:start` não inicia código deste repositório: ele faz `docker run harness/harness` ou executa um binário `gitness` já existente. É um *orquestrador de container*, não um servidor. |
+| "O estado atual do repo serve a API" | **Não serve.** Nenhum processo deste repositório escuta em porta alguma para servir API Harness. |
+| "Sem Cloud não dá para usar" | **Dá**, com o Harness Open Source: `harness/harness` em Docker. |
+| "`harness auth login` valida contra o Cloud" | Só se o perfil for Cloud. Com `--flavor oss`, a validação é local contra o servidor OSS que você apontar. |
+
+**Consequência prática:** para qualquer teste que precise de um servidor, é
+obrigatório subir `harness/harness`. Nenhum teste pode assumir um servidor
+embutido, e nenhum documento pode sugerir que existe um.
+
+## INVARIANTE 2 — o servidor é `harness/harness`, montado com cache salvo
+
+```
+        ┌──────────────────────────┐         ┌──────────────────────────┐
+        │  harness.io--cli         │  HTTP   │  harness/harness (OSS)   │
+        │  ESTE repositório        │ ──────► │  imagem Docker oficial   │
+        │  papel: CLIENT           │ /api/v1 │  papel: SERVER           │
+        └──────────────────────────┘         └──────────────────────────┘
+                 "server:start"                    "docker run harness/harness"
+                 orquestra ──────────────────────►  é o servidor de verdade
+```
+
+O servidor é a imagem oficial `harness/harness`, montada com:
+
+- **cache salvo** — o volume de dados (`--data`, mapeado para `/data`) persiste
+  espaços, repositórios e tokens entre execuções. Sem ele, cada `server:start`
+  recria um servidor vazio e o espaço `default` precisa ser recriado (o CLI faz
+  isso sozinho, mas o estado se perde);
+- **recuperação contínua** — o CLI verifica `GET /api/v1/spaces/{space}` a cada
+  invocação e recria o espaço se ele não existir (404). Um perfil antigo ou um
+  diretório de dados apagado se auto-recuperam.
+
+## INVARIANTE 3 — o objetivo é ser server + client
+
+O objetivo declarado pelo dono do projeto:
+
+> **`harness.io--cli` deve ser o SERVIDOR do `harness/harness` + o CLIENT.**
+
+Isto significa, em ordem de prioridade:
+
+1. **Client** (existe): falar o contrato HTTP do Harness Open Source, com flavor
+   `oss`. Ver `pkg/auth/osscontract.json` — o contrato medido, versionado e
+   verificado em CI.
+2. **Server** (existe, mas é orquestração): prover a experiência de "subir o
+   servidor" a partir do próprio CLI (`harness execute server:start`,
+   `server:stop`, `server:status`, `server:logs`), delegando o processo real ao
+   `harness/harness` em Docker. Isto **não é** embutir um servidor; é ser a
+   interface que monta, versiona, faz cache e recupera o servidor.
+3. **Nunca** reimplementar o servidor Harness em Go dentro deste repositório.
+   Seria duplicar um produto com ciclo de release próprio e nenhum ganho.
+
+O que "ser server + client" **não** autoriza: adicionar código de servidor
+HTTP que responda à API Harness. Se um dia isso for pedido, é uma mudança de
+fundação e precisa ser decidida explicitamente, não inferida.
+
+## INVARIANTE 4 — 100% open source, zero Cloud obrigatório
+
+- Alvo: `harness/harness` (Apache-2.0), self-hosted, via Docker.
+- Nenhum fluxo pode **exigir** o Harness Cloud pago.
+- Perfis Cloud continuam funcionando (`flavor: cloud`, o padrão) — mas são
+  opcionais, nunca pré-requisito.
+- Nenhuma credencial de Cloud é necessária para CI, testes ou uso local.
+
+## Como isto se aplica ao trabalho
+
+| Situação | Aplicação |
+|---|---|
+| Preciso de um servidor para testar | `docker run harness/harness`, com volume persistente |
+| Preciso que o teste dure entre execuções | volume `--data`, nunca `--rm` sem volume |
+| Encontrei um 404/405 do servidor | leia `pkg/auth/osscontract.json` antes de supor permissão |
+| Vou adicionar um endpoint | ele existe no OSS? confirme em `app/api/openapi/*.go` do `harness/harness` |
+| Vou "consertar" o servidor aqui dentro | **pare.** O servidor não está aqui. |
+| Documentação de referência | `harness-docs-kb` (privado, 403 deste ambiente) → fallback: docs do repo + `harness/harness` |
+
+## Referências
+
+- Servidor: https://github.com/harness/harness (Apache-2.0, imagem `harness/harness`)
+- Contrato medido: `pkg/auth/osscontract.json` (fonte da verdade de rotas)
+- Auditoria de CI: `.planning/CI-CONTRACT-AUDIT.md`
+- Regras de CI: `docs/ci.md`
+- Estado: `.planning/STATE.md`

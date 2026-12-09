@@ -13,7 +13,12 @@ progress:
 
 ## Project Reference
 
-See: `.planning/PROJECT.md` (updated 2026-12-08)
+See: `.planning/PROJECT.md` (created 2026-12-08 — **fundação invariante**)
+
+**NUNCA ESQUECER:** este repositório é **client**. O server é `harness/harness`
+(Docker), montado com cache salvo. Este repo **não tem** server nativo e nunca
+teve. O objetivo é ser *o server do harness/harness + o client* — orquestrar,
+montar, cachear e recuperar, não reimplementar.
 
 **Core value:** harness-cli entrega o conhecimento completo do repo como CLI — spec-driven, descoberta antes de construção.
 **Current focus:** Milestone 2 — OSS flavor: o CLI contra o Harness Open Source (`harness/harness`)

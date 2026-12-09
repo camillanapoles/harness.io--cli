@@ -117,6 +117,27 @@ jobs:
       - name: server:logs
         run: ./bin/harness get server:logs --lines 20
 
+      - name: Prove state survives a server restart
+        run: |
+          set +e
+          # The invariant from .planning/PROJECT.md: the server is mounted with
+          # cache saved, so a restart must NOT lose the repository just created.
+          ./bin/harness execute server:stop --force
+          OUT=$(./bin/harness execute server:start --port 3000 --data /tmp/oss-data 2>&1); RC=$?
+          echo "::notice title=Restart::rc=$RC | $(echo "$OUT" | tr '\n' '~' | head -c 200)"
+          for i in $(seq 1 60); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            [ "$C" = "401" ] && break; sleep 1
+          done
+          LIST=$(./bin/harness list repository 2>&1)
+          echo "::notice title=After restart::$(echo "$LIST" | tr '\n' '~' | tr -d '%' | head -c 300)"
+          if echo "$LIST" | grep -q e2e-repo; then
+            echo "::notice title=STATE SURVIVED::o repositório e2e-repo persistiu ao restart (cache salvo OK)"
+          else
+            echo "::error title=STATE LOST::o volume não persistiu entre execuções — invariante de cache salvo violado"
+            exit 1
+          fi
+
       - name: Stop OSS via the CLI
         run: ./bin/harness execute server:stop --force
 

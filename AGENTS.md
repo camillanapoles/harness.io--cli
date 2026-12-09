@@ -1,6 +1,15 @@
 # harness/cli — Agent Guide
 
-## What this repo is
+## What this repo is — READ THIS FIRST
+
+> **This repository is a CLIENT. It contains no Harness server.**
+> The server is `harness/harness` (Docker image), which `harness execute
+> server:start` mounts with a persisted data volume. There has never been a
+> native server in this repo, and no process here answers Harness API calls.
+> The goal is for this CLI to *be the server of harness/harness + the client* —
+> meaning it orchestrates, mounts, caches and recovers that server, not that it
+> reimplements it.
+> **Full statement of the invariants: `.planning/PROJECT.md`.**
 
 A spec-driven Go CLI for Harness. Commands are declared in YAML spec files; the framework wires them into Cobra subcommands at startup. Agents rarely need to touch Go code — most work is adding or editing spec files.
 
