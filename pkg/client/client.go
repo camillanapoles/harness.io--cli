@@ -487,17 +487,13 @@ func (c *Client) ossPost(path string, body any) (int, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	ctx := c.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
 	if err != nil {
 		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	auth.SetAuthHeader(req, c.resolved)
+	c.resolved.SetAuthHeader(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return 0, "", err
@@ -514,15 +510,11 @@ func (c *Client) fetchOSSMemberships() ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	ctx := c.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, false
 	}
-	auth.SetAuthHeader(req, c.resolved)
+	c.resolved.SetAuthHeader(req)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
