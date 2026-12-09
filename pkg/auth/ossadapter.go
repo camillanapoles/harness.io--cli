@@ -119,10 +119,11 @@ func ToOSSPath(cloudPath string) OSSPathResult {
 // OSSUnsupportedError builds the user-facing error for an unsupported path.
 // One line, actionable, no stack trace.
 func OSSUnsupportedError(method, path, reason string) error {
-	return fmt.Errorf(
-		"%s %s: %s\n\n"+
-			"The active profile uses flavor: oss. Harness Open Source serves only /api/v1/*.\n"+
-			"Run 'harness get server:status' to confirm the server contract, or switch to a\n"+
-			"Cloud profile with 'harness auth login --profile <cloud-profile>'.",
-		method, path, reason)
+	// staticcheck ST1005: an error string must not end with punctuation or a
+	// newline, so the guidance is formatted separately and joined in the message.
+	return fmt.Errorf("%s %s: %s\n\n%s",
+		method, path, reason,
+		"the active profile uses flavor: oss and Harness Open Source serves only /api/v1/*; "+
+			"run 'harness get server:status' to confirm the server contract, "+
+			"or switch to a Cloud profile with 'harness auth login --profile <cloud-profile>'")
 }
