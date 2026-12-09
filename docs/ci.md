@@ -81,6 +81,23 @@ mundo.
 
 Cada camada invalida por **conteúdo**, nunca por tempo.
 
+### Medição real (não estimativa)
+
+Run `48208683728`, quatro jobs em paralelo:
+
+| Job | Duração |
+|---|---|
+| Detect changed areas | 14 s |
+| GSD + Ponytail gate | 20 s |
+| OSS contract | 10 s |
+| **Build, test, specs** | **68 s** (dos quais 21 s de testes) |
+
+O job de build é o gargalo e é o único que se beneficia do `GOCACHE`. Honestidade
+sobre o limite: em run cuja chave de cache é **fria** (primeira vez com este hash
+de fontes), o cache não ajuda; ele paga a partir da segunda execução com as
+mesmas fontes. É por isso que a chave é por conteúdo e não por commit — commits
+que mexem só em docs reaproveitam o build inteiro.
+
 ## Continuidade (o estado não mora em memória)
 
 Três camadas, porque uma só falha silenciosamente:
