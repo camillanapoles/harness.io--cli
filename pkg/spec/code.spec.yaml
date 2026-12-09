@@ -32,7 +32,7 @@ help_text: |
 
   Supported: png, jpg, jpeg, gif, webp, svg (inline images); mp4, mov, webm (links).
 
-  ### Forking a repository (requires CODE_FORK_ENABLED)
+  ### Forking a repository
 
   A fork is a private copy that keeps a link to its upstream. Create it in a
   target space, then sync branches from upstream as they advance:
@@ -909,8 +909,12 @@ commands:
   # ── fork (G1: alinhamento com harness/harness — POST /repos/{id}/fork) ──────
   # Variants do repository: `create repository:fork` cria o fork (recurso novo),
   # `execute repository:fork_sync` traz commits do upstream (ação sobre existente).
-  # API requer a flag CODE_FORK_ENABLED no SaaS; corpo descoberto no fork
-  # (app/api/controller/repo/create_fork.go) e confirmado na API reference.
+  # Corpo descoberto no fork (app/api/controller/repo/create_fork.go). A nota
+  # anterior dizia que a API exigia a flag CODE_FORK_ENABLED: isso é falso para o
+  # servidor OSS — não existe tal flag em harness/harness, a rota é
+  # incondicional. O que existe é dependência de VERSÃO: a rota entrou no main em
+  # 2026-12-08, e a imagem latest usada pelo e2e pode ser anterior (ver
+  # INVARIANTE 6).
 
   - command: create repository:fork
     verb: create

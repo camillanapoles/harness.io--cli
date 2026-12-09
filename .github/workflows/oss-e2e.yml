@@ -73,7 +73,28 @@ jobs:
         run: ./bin/harness get server:status || true
 
       - name: Start OSS via the CLI
-        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
+        run: |
+          set +e
+          ./bin/harness execute server:start --port 3000 --data /tmp/oss-data \
+            2>&1 | tee server-start.log
+          RC=${PIPESTATUS[0]}
+          # Which runtime served the API decides which version of the API this
+          # whole workflow measures. A pinned binary and harness/harness:latest
+          # are different products across releases, and "the endpoint 404s" is
+          # only interpretable once the runtime is known.
+          RT=$(sed -nE 's/^Runtime: ([a-z]+) .*/\1/p' server-start.log | head -1)
+          IMG=$(sed -nE 's/^Subindo ([^ ]+) .*/\1/p' server-start.log | head -1)
+          echo "OSS_RUNTIME=${RT:-unknown}|${IMG:-none}" >> "$GITHUB_ENV"
+          echo "::notice title=runtime::${RT:-unknown} ${IMG:-}"
+          exit $RC
+
+      - name: Publish runtime identity
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ env.OSS_RUNTIME || 'unknown' }}
+          path: server-start.log
+          if-no-files-found: ignore
 
       - name: Prove the API contract
         run: |

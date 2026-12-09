@@ -216,6 +216,69 @@ login e reprovava a si mesmo no comando seguinte.
 - `OSS End-to-End` (`oss-e2e.yml`) — `auth status` é passo bloqueante desde a
   Fase 2.
 
+## INVARIANTE 6 — fork é o único recurso do `code` que depende da versão do servidor
+
+Medido no job `OSS End-to-End` (run `48227520929`, commit `e171487`):
+
+```
+POST /api/v1/repos/default%2Fe2e-repo/fork      → 404 page not found
+GET  /api/v1/repos/default%2Fe2e-fork           → 404 Not Found
+GET  /api/v1/repos/default%2Fe2e-repo           → 200
+```
+
+Duas 404 diferentes na mesma saída significam coisas opostas:
+`404 page not found` é o chi não encontrando a **rota**; `404 Not Found` é a rota
+existindo e o **recurso** não. A primeira linha diz que aquele servidor não tem
+`/fork`; a segunda só diz que o fork não foi criado.
+
+### Contrato
+
+- `POST /api/v1/repos/{ref}/fork` e `/fork-sync` existem em
+  `harness/harness` — `app/router/api.go`, sob `r.Route("/v1", …)`, sem
+  condicional de flag. **Não** há `CODE_FORK_ENABLED` no servidor: a nota que
+  dizia isso em `code.spec.yaml` estava errada e foi removida.
+- A rota entrou no main em **2026-12-08** (`d60f2fc`), no mesmo dia desta
+  sessão. `server:start` sobe `harness/harness:latest` por padrão, e `latest` é
+  um rótulo móvel: **a versão que o e2e mede não é a versão que este
+  repositório lê no código-fonte.**
+- `repository:fork` e `repository:fork_sync` só podem ser chamados com
+  `body_fn` + `no_fields: true`, porque os nouns `fork`/`fork_sync` descrevem a
+  **resposta**. `create_strategy: set-fields` validava os `--set` contra esses
+  campos de exibição e rejeitava `parent_ref` no cliente, sem nunca fazer a
+  requisição.
+- `parent_ref` é o **espaço onde o fork nasce**, não o repositório de origem
+  (que vem na URL). `branch_commit_sha` é o sha atual do **upstream**.
+
+### Insight
+
+REQ-205 não estava "faltando cobertura": os dois comandos eram **incalável**.
+O primeiro run falhou porque `--set parent_ref` morria na validação de campo; o
+segundo porque os body fns se chamavam `createForkBody` e o registro esperava
+`createForkBodyFn`. Só depois de os dois serem corrigidos o erro virou o que
+sempre foi — o servidor não ter a rota.
+
+### Anti-padrão
+
+- **Ler "404" como uma coisa só.** `page not found` (rota ausente) e
+  `Not Found` (recurso ausente) levam a correções opostas.
+- **Confiar no código-fonte para julgar o que um servidor em execução faz.** O
+  source tem a rota; a imagem `latest` do dia pode não ter. Registre o digest ou
+  a versão junto com o resultado.
+- **Escopar um gate para o módulo que interessa e continuar chamando-o de
+  "build ok".** O preflight rodava `go build` só em `modules/har`, então dizia
+  `preflight-gobuild_ok` enquanto `modules/code` não compilava.
+- **Nomear função e registro de forma diferente.** `createForkBody` vs
+  `createForkBodyFn` custou uma rodada inteira de CI.
+
+### Gate
+
+- Os artifacts do e2e passam a publicar a identidade do servidor
+  (`server-<runtime>|<imagem>`) e o veredito de build (`build-<slug>`), porque
+  log de job e corpo de artifact são ilegíveis neste ambiente.
+- Um passo de fork só pode ser considerado prova de REQ-205 se
+  `POST /fork` retornar algo diferente de `404 page not found`. Um 400 com
+  mensagem do servidor já prova que a rota existe.
+
 ## Como isto se aplica ao trabalho
 
 | Situação | Aplicação |

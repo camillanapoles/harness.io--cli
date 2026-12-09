@@ -28,3 +28,4 @@ devhome/
 .gsd-graph/
 node_modules/
 build.log
+server-start.log
