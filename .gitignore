@@ -22,7 +22,8 @@ internal-docs/
 dry-run-output/
 *~
 .claude/settings.local.md
-.claude/
+.claude/*
+!.claude/settings.json
 .cursor/
 devhome/
 .gsd-graph/

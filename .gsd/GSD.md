@@ -9,9 +9,11 @@
 |---|---|---|---|
 | GSD Core (`@opengsd/gsd-core`) | `1.24.0` | `scripts/gsd-install.sh` → `npx @opengsd/gsd-core --local --claude --profile=core` | `scripts/gsd-verify.sh` |
 | GSD Graph (`@opengsd/gsd-graph`) | `0.4.0` | `npx -y @opengsd/gsd-graph@0.4.0 sync` | `gsd-graph status` |
-| Ponytail (`@dietrichgebert/ponytail`) | `5.3.3` | `scripts/gsd-install.sh` → copia `.gsd/skills/ponytail*` para `.claude/skills/` | `scripts/gsd-verify.sh` |
+| Ponytail upstream plugin | `5.3.3` (`v5.3.3`) | `scripts/gsd-install.sh` → clone `.claude/plugins/ponytail`, habilitado em `.claude/settings.json` | `scripts/gsd-verify.sh` |
 
 **Regra 1 — Sessão só começa com os dois presentes.** Antes de qualquer trabalho, rode `scripts/gsd-verify.sh`. Se falhar, rode `scripts/gsd-install.sh` e rode de novo. Não prossiga sem GSD **e** Ponytail.
+
+**Nota de privacidade:** o plugin tem hooks de ciclo de vida; o recurso de ledger tem padrão local ligado e grava métricas em `~/.config/ponytail/band/`. O webhook é opcional e vazio por padrão. Não configure URL/token de webhook sem decisão explícita.
 
 **Regra 2 — Interoperabilidade.** GSD decide *o quê e quando* (fases). Ponytail decide *como* (menor mudança completa). Os dois leem `AGENTS.md`. Conflito? Ponytail vence no tamanho do diff; GSD vence no gate (fase não pula sem verificação).
 
@@ -76,8 +78,8 @@ scripts/gsd-graph-sync.sh   # sincroniza o grafo de conhecimento
 ## 8. O que NÃO fazer
 
 - Não copiar arquivos de `agents/`/`commands/` do GSD Core à mão — usar o instalador (`npx @opengsd/gsd-core`).
-- Não sobrescrever `AGENTS.md` do repo com o `AGENTS.md` do Ponytail — Ponytail entra como softskill (`.gsd/skills/ponytail/`), não como substituto.
-- Não commitar `.gsd-graph/` (regenerável) nem `.claude/` (runtime local, já gitignored).
+- Não sobrescrever `AGENTS.md` do repo com o `AGENTS.md` upstream do Ponytail — o plugin é habilitado a partir do clone local `.claude/plugins/ponytail`; este `AGENTS.md` continua sendo a regra do workspace.
+- Não commitar `.gsd-graph/` (regenerável) nem runtime de `.claude/`; exceção: `.claude/settings.json` versionado para habilitar o plugin do workspace.
 - Não rodar `gsd-autonomous` sem plano validado (Regra 3).
 
 ## 9. CI/CD incremental (custo e cache)

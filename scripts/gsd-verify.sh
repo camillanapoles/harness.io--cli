@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Gate de sessão: GSD + Ponytail presentes e interoperáveis. Exit 1 se faltar qualquer um.
-set -u
+# Gate de sessão: GSD Core + Ponytail workspace plugin + knowledge graph.
+set -euo pipefail
 cd "$(dirname "$0")/.."
 FAIL=0
 ok()   { echo "  ✓ $1"; }
 bad()  { echo "  ✗ $1"; FAIL=1; }
 
-echo "== Fundação GSD + Ponytail =="
+CORE_VER=$(node -e "console.log(require('./.gsd/versions.json').gsd_core)")
+PONYTAIL_VER=$(node -e "console.log(require('./.gsd/versions.json').ponytail)")
+PONYTAIL_REPO=$(node -e "console.log(require('./.gsd/versions.json').ponytail_repo)")
+PONYTAIL_DIR=".claude/plugins/ponytail"
 
-# 1. Fundação commitada (.gsd/)
+echo "== Fundação GSD Core + Ponytail plugin =="
+
+# 1. Versioned workspace rules and continuity.
 [ -f .gsd/GSD.md ] && ok ".gsd/GSD.md (regras + continuidade)" || bad ".gsd/GSD.md ausente"
 [ -f .gsd/ROADMAP.md ] && ok ".gsd/ROADMAP.md (matriz OpenGSD)" || bad ".gsd/ROADMAP.md ausente"
 [ -f .gsd/STATE.md ] && ok ".gsd/STATE.md (memória)" || bad ".gsd/STATE.md ausente"
@@ -16,38 +21,94 @@ echo "== Fundação GSD + Ponytail =="
 [ -f .gsd/versions.json ] && ok ".gsd/versions.json (versões pinadas)" || bad ".gsd/versions.json ausente"
 [ -f .gsd/knowledge/README.md ] && ok ".gsd/knowledge/README.md (conhecimento)" || bad ".gsd/knowledge/README.md ausente"
 
-# 2. GSD Core instalado (runtime local)
-if [ -f .claude/gsd-core/VERSION ]; then
-  ok "GSD Core instalado (.claude/gsd-core/VERSION = $(cat .claude/gsd-core/VERSION))"
+# 2. GSD Core runtime.
+if [ -f .claude/gsd-core/VERSION ] && grep -q "$CORE_VER" .claude/gsd-core/VERSION; then
+  ok "GSD Core instalado (.claude/gsd-core/VERSION = $CORE_VER)"
 else
-  bad "GSD Core NÃO instalado — rode: npx @opengsd/gsd-core --local --claude --profile=core"
+  bad "GSD Core $CORE_VER ausente/incompatível — rode: scripts/gsd-install.sh"
 fi
 
-# 3. GSD Graph (store)
+# 3. Upstream Ponytail checkout and all plugin assets.
+if [ -d "$PONYTAIL_DIR/.git" ]; then
+  ACTUAL_VER=$(node -e "console.log(require('./$PONYTAIL_DIR/package.json').version)" 2>/dev/null || echo missing)
+  ACTUAL_TAG=$(git -C "$PONYTAIL_DIR" describe --tags --exact-match 2>/dev/null || echo untagged)
+  ACTUAL_REPO=$(git -C "$PONYTAIL_DIR" remote get-url origin 2>/dev/null || echo missing)
+  [ "$ACTUAL_REPO" = "$PONYTAIL_REPO" ] && ok "Ponytail origin $ACTUAL_REPO" || bad "Ponytail origin '$ACTUAL_REPO', esperado '$PONYTAIL_REPO'"
+  [ "$ACTUAL_VER" = "$PONYTAIL_VER" ] && ok "Ponytail upstream package version $ACTUAL_VER" || bad "Ponytail package version '$ACTUAL_VER', esperado '$PONYTAIL_VER'"
+  [ "$ACTUAL_TAG" = "v$PONYTAIL_VER" ] && ok "Ponytail checkout pinado em $ACTUAL_TAG" || bad "Ponytail checkout não está na tag v$PONYTAIL_VER"
+  for s in ponytail ponytail-review ponytail-audit ponytail-debt ponytail-gain ponytail-help; do
+    [ -f "$PONYTAIL_DIR/skills/$s/SKILL.md" ] && ok "Ponytail upstream skill: $s" || bad "Ponytail skill ausente: $s"
+  done
+  if node - "$PONYTAIL_DIR" "$PONYTAIL_VER" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [root, expected] = process.argv.slice(2);
+try {
+  const plugin = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/plugin.json'), 'utf8'));
+  const marketplace = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin/marketplace.json'), 'utf8'));
+  process.exit(plugin.name === 'ponytail' && plugin.version === expected &&
+    marketplace.name === 'ponytail' && marketplace.plugins?.some(p => p.name === 'ponytail') ? 0 : 1);
+} catch {
+  process.exit(1);
+}
+NODE
+  then
+    ok "Manifests Claude plugin/marketplace correspondem a $PONYTAIL_VER"
+  else
+    bad "Manifests Claude plugin/marketplace ausentes ou incompatíveis"
+  fi
+else
+  bad "Clone Ponytail ausente — rode: scripts/gsd-install.sh"
+fi
+
+# 4. Workspace activation points Claude Code at the local clone.
+if node - <<'NODE'
+const fs = require('node:fs');
+try {
+  const settings = JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'));
+  const market = settings.extraKnownMarketplaces?.ponytail;
+  process.exit(
+    market?.source?.source === 'directory' &&
+    market.source.path === './.claude/plugins/ponytail' &&
+    settings.enabledPlugins?.['ponytail@ponytail'] === true ? 0 : 1
+  );
+} catch {
+  process.exit(1);
+}
+NODE
+then
+  ok "Claude Code workspace habilita ponytail@ponytail do clone local"
+else
+  bad ".claude/settings.json não configura o marketplace/plugin local"
+fi
+
+for s in ponytail ponytail-review ponytail-audit ponytail-debt ponytail-gain ponytail-help; do
+  if [ -e ".claude/skills/$s" ]; then
+    bad "Skill duplicada em .claude/skills/$s — remova cópia antiga ou resolva a customização"
+  fi
+done
+[ ! -d .gsd/skills ] && ok "Sem cópia canônica concorrente em .gsd/skills/" || bad "Skills Ponytail ainda vendorizadas em .gsd/skills/"
+
+# 5. Knowledge graph store.
 if [ -f .gsd-graph/graph.v1.json ]; then
   ok "GSD Graph sincronizado (.gsd-graph/graph.v1.json)"
 else
   bad "GSD Graph NÃO sincronizado — rode: scripts/gsd-graph-sync.sh"
 fi
 
-# 4. Ponytail (canônico + runtime)
-for s in ponytail ponytail-review ponytail-audit ponytail-debt ponytail-gain ponytail-help; do
-  [ -f ".gsd/skills/$s/SKILL.md" ] && ok "Ponytail canônico: $s" || bad "Ponytail canônico ausente: $s"
-done
-[ -f .claude/skills/ponytail/SKILL.md ] && ok "Ponytail ativo: .claude/skills/ponytail/SKILL.md" || bad "Ponytail NÃO ativo — rode: scripts/gsd-install.sh"
-
-# 5. Interoperabilidade: AGENTS.md referencia os dois
+# 6. Interoperability: the repository guide describes both frameworks.
 if grep -q "GSD" AGENTS.md && grep -qi "ponytail" AGENTS.md; then
-  ok "Interoperabilidade: AGENTS.md referencia GSD + Ponytail"
+  ok "Interoperabilidade: AGENTS.md referencia GSD + Ponytail plugin"
 else
   bad "Interoperabilidade: AGENTS.md não referencia GSD + Ponytail"
 fi
 
 echo
 if [ "$FAIL" -eq 0 ]; then
-  echo "GATE PASSOU — GSD + Ponytail presentes e interoperáveis. Sessão liberada."
+  echo "GATE PASSOU — GSD Core + Ponytail plugin + grafo verificados."
+  echo "Nota: o host Claude Code pode pedir aprovação/trust ao ativar hooks do plugin."
   exit 0
 else
-  echo "GATE FALHOU — instale o que falta (scripts/gsd-install.sh) e rode de novo. Não prossiga sem os dois."
+  echo "GATE FALHOU — rode scripts/gsd-install.sh ou resolva os conflitos listados."
   exit 1
 fi
