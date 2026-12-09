@@ -59,7 +59,6 @@ func gitCredentialEnv(rawURL, email, pat string) ([]string, error) {
 	}, nil
 }
 
-
 // runGitCommand execs git with args, streaming stdio through, injecting PAT
 // credentials scoped to credURL's host.
 func runGitCommand(cc *cmdctx.Ctx, credURL string, args ...string) error {

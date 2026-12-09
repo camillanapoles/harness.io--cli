@@ -23,7 +23,7 @@ import (
 // CLI on a connection that can only serve /api/v1.
 type ossServer struct {
 	*httptest.Server
-	mu   sync.Mutex      // the handler runs on server goroutines; CI runs -race
+	mu   sync.Mutex // the handler runs on server goroutines; CI runs -race
 	seen []string
 }
 

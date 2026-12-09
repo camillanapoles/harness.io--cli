@@ -94,7 +94,6 @@ func runGitCommand(cc *cmdctx.Ctx, credURL string, args ...string) error {
 	return nil
 }
 
-
 // repoGitURL fetches the clone URL for a repository.
 func repoGitURL(cc *cmdctx.Ctx, repoID string) (string, error) {
 	c := client.New(cc)

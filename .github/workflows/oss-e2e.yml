@@ -171,13 +171,27 @@ jobs:
           echo "conteúdo criado pelo e2e" > e2e-file.txt
           git add e2e-file.txt
           git commit -q -m "commit criado pelo e2e"
+
+          # A brand-new OSS repository has no commits and therefore no branches:
+          # "git clone" says "You appear to have cloned an empty repository".
+          # The default branch is whatever the first push creates, so main must
+          # exist before a PR can target it — create_pr answered
+          # 'branch "main" does not exist in the repository'.
+          git checkout -q -b main
+          BASIC=$(printf 'e2e:%s' "$OSS_PAT" | base64 -w0)
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.http://localhost:3000/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $BASIC" \
+          GIT_TERMINAL_PROMPT=0 \
+            git push -q origin main 2>&1 | tail -3
+          MAIN_RC=${PIPESTATUS[0]}
+          echo "::notice title=git push main rc=$MAIN_RC::default branch created"
+          [ $MAIN_RC -ne 0 ] && FAILED=1
+
           git checkout -q -b e2e-branch
 
-          # The server reads the token from the PASSWORD field of basic auth
-          # (app/auth/authn/jwt.go: "token is in password"), so any user works.
-          # Passed to git via the environment, never argv, so it cannot leak
-          # into the process list or the clone URL.
-          BASIC=$(printf 'e2e:%s' "$OSS_PAT" | base64 -w0)
+          # Same credential mechanism as the main push above; kept inline so a
+          # future reader does not have to chase a variable defined 20 lines up.
           GIT_CONFIG_COUNT=1 \
           GIT_CONFIG_KEY_0="http.http://localhost:3000/.extraheader" \
           GIT_CONFIG_VALUE_0="Authorization: Basic $BASIC" \
