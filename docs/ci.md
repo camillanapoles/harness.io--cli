@@ -13,6 +13,7 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 | Workflow | Dispara em | Faz |
 |---|---|---|
 | `pr.yml` | `pull_request` | mede o impacto e roda só o que importa |
+| `image.yml` | `push: main`, `workflow_dispatch` | builda a imagem Docker com cache `type=gha` |
 | `ci.yml` | `push: main` | build, testes, specs |
 | `gsd.yml` | `push: main` | gate GSD + Ponytail, grafo |
 | `oss-contract.yml` | `push: main` (paths de contrato) | verifica `pkg/auth/osscontract.json` contra o servidor |
@@ -41,6 +42,7 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 | Readiness por HTTP 200 | A SPA do OSS responde 200 a qualquer path (inclusive inexistente). 200 não prova nada. | `401`/`405` em `/api/v1/user`. |
 | Cachear resultado de `go test` | Cachearia flakiness junto com o sucesso. | Cachear só `go-build` (determinístico por conteúdo). |
 | Redis para continuidade | Efêmero, externo e concorrente com o que o GitHub já guarda (cache imutável + artifacts de 90 dias). | Artefato versionado + issue de alerta. |
+| Action de terceiro para o que a plataforma já faz | Cada uma é um pin a auditar, um autor a confiar e um `permissions` a conceder. As três actions avaliadas em `.planning/ACTIONS-EVALUATION.md` resolvem o mesmo problema por mecanismos de 2019–2020; `type=gha` já é o de 2022. | `docker/build-push-action` + `cache-from/to: type=gha`. |
 | Adotar executor que não roda aqui | `gh-aw` e afins não instalam neste ambiente (download bloqueado). CI em que não se confia é pior que CI simples. | Implementar os princípios: intenção declarada, contrato verificado, resultado durável. |
 
 ## Cache: onde e por quê
@@ -51,6 +53,7 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 | build Go | `go-build-${{ hashFiles('**/*.go','go.sum','go.mod') }}` | determinístico por conteúdo |
 | GSD Core | `gsd-core-${{ hashFiles('.gsd/versions.json') }}` | versão pinada |
 | binário | `bin/` no mesmo cache do build | recompila quando o hash muda |
+| camadas Docker | `type=gha` com `mode=max` | cache imutável, sem credencial, estágios intermediários inclusos |
 
 Nada é cacheado que dependa de tempo, rede ou aleatoriedade.
 
