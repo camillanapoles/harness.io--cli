@@ -31,7 +31,7 @@ func TestCheckAPIUrl_ProxyFailuresNotBlamedOnHost(t *testing.T) {
 	defer proxy.Close()
 	setProbeProxy(t, proxy.URL)
 
-	r := checkAPIUrl("http://harness.example.com", true)
+	r := checkAPIUrl("http://harness.example.com", "", true)
 	if r.OK || !strings.Contains(r.Error, "proxy authentication required") {
 		t.Fatalf("expected proxy 407 message, got %+v", r)
 	}
@@ -42,7 +42,7 @@ func TestCheckAPIUrl_ProxyFailuresNotBlamedOnHost(t *testing.T) {
 	}))
 	defer connectProxy.Close()
 	setProbeProxy(t, connectProxy.URL)
-	r = checkAPIUrl("https://harness.example.com", true)
+	r = checkAPIUrl("https://harness.example.com", "", true)
 	if r.OK || !strings.Contains(r.Error, "via proxy") {
 		t.Fatalf("expected via-proxy message for rejected CONNECT, got %+v", r)
 	}
@@ -52,7 +52,7 @@ func TestCheckAPIUrl_ProxyFailuresNotBlamedOnHost(t *testing.T) {
 	deadURL := dead.URL
 	dead.Close()
 	setProbeProxy(t, deadURL)
-	r = checkAPIUrl("http://harness.example.com", true)
+	r = checkAPIUrl("http://harness.example.com", "", true)
 	if r.OK || !strings.Contains(r.Error, "cannot reach proxy") {
 		t.Fatalf("expected proxy unreachable message, got %+v", r)
 	}
@@ -78,5 +78,22 @@ func TestPopulateKnownProfileFieldsScopeOverrides(t *testing.T) {
 				t.Errorf("scope = %q/%q, want %q/%q", r.OrgID, r.ProjectID, tc.wantOrg, tc.wantProject)
 			}
 		})
+	}
+}
+
+// An oss profile pointed at a local server uses plain http; that must not be
+// reported as a malformed URL just because Cloud requires https.
+func TestCheckAPIUrl_OSSAllowsHTTP(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+	setProbeProxy(t, proxy.URL)
+
+	if r := checkAPIUrl("http://localhost:3000", "oss", false); !r.OK {
+		t.Fatalf("oss flavor should accept http, got %+v", r)
+	}
+	if r := checkAPIUrl("http://localhost:3000", "", false); r.OK {
+		t.Fatalf("cloud flavor must still reject http, got %+v", r)
 	}
 }
