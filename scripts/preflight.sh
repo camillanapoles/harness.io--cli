@@ -95,10 +95,15 @@ MODULES="./ modules/har"
 # 2. vet. Catches the shape of error CI reported as "imported and not used"
 #    (the build break) plus printf and struct-tag mistakes.
 check_vet() {
-  local rc=0 m
+  local rc=0 m out
   for m in $MODULES; do
     echo "-- vet $m"
-    ( cd "$m" && go vet ./... 2>&1 | head -40; exit "${PIPESTATUS[0]}" ) || rc=1
+    # No pipe into head here on purpose: PIPESTATUS is per-shell, and inside a
+    # subshell it refers to that subshell's pipelines — an earlier version wrote
+    # `( cd ... && go vet | head; exit "${PIPESTATUS[0]}" )`, where PIPESTATUS
+    # described the `cd`, so a failing vet reported success and the gate lied.
+    out=$( cd "$m" && go vet ./... 2>&1 ); [ $? -eq 0 ] || rc=1
+    printf '%s\n' "$out" | head -40
   done
   return $rc
 }
@@ -106,10 +111,11 @@ check_vet() {
 # 3. Build. An unused import is a build failure, and CI's lint job reports it as
 #    a typecheck finding — worth catching with the compiler itself.
 check_build() {
-  local rc=0 m
+  local rc=0 m out
   for m in $MODULES; do
     echo "-- build $m"
-    ( cd "$m" && go build ./... 2>&1 | head -40; exit "${PIPESTATUS[0]}" ) || rc=1
+    out=$( cd "$m" && go build ./... 2>&1 ); [ $? -eq 0 ] || rc=1
+    printf '%s\n' "$out" | head -40
   done
   return $rc
 }
