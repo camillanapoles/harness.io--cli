@@ -301,7 +301,7 @@ jobs:
           FORK_RC=$?
           echo "$FORK_OUT" | head -n 3
           if echo "$FORK_OUT" | grep -q "404 page not found"; then
-            echo "::error title=fork-absent-in-image::POST /repos/{ref}/fork is absent from this image (missing ROUTE, not missing resource). The route has been in harness/harness main since 2026-12-08; the image in use is older. REQ-205 cannot be proven against it."
+            echo "::error title=fork-absent-in-image::POST /repos/{ref}/fork is absent from this image (missing ROUTE, not missing resource). The route exists in harness/harness main; the image in use does not have it. REQ-205 cannot be proven against it."
             echo "REQ205=blocked-by-image" >> "$GITHUB_ENV"
             exit 1
           fi

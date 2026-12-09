@@ -237,10 +237,15 @@ existindo e o **recurso** não. A primeira linha diz que aquele servidor não te
   `harness/harness` — `app/router/api.go`, sob `r.Route("/v1", …)`, sem
   condicional de flag. **Não** há `CODE_FORK_ENABLED` no servidor: a nota que
   dizia isso em `code.spec.yaml` estava errada e foi removida.
-- A rota entrou no main em **2026-12-08** (`d60f2fc`), no mesmo dia desta
-  sessão. `server:start` sobe `harness/harness:latest` por padrão, e `latest` é
-  um rótulo móvel: **a versão que o e2e mede não é a versão que este
-  repositório lê no código-fonte.**
+- `server:start` sobe `harness/harness:latest` por padrão, e `latest` é um
+  rótulo móvel: **a versão que o e2e mede não é a versão que este repositório lê
+  no código-fonte.** A rota existe no `main`; a imagem em uso não a tem.
+- **Não se sabe desde quando a rota existe.** O clone usado para ler o servidor
+  é raso (`--is-shallow-repository` = true, `rev-list --count HEAD` = 1), então
+  `git log -S` só enxerga um commit e sua data (`2026-12-08`) é o snapshot, não
+  a origem. Qualquer data atribuída à entrada da rota no main é artefato do
+  clone. Para datá-la: `git fetch --unshallow` (bloqueado neste sandbox) ou
+  consultar a API do GitHub.
 - `repository:fork` e `repository:fork_sync` só podem ser chamados com
   `body_fn` + `no_fields: true`, porque os nouns `fork`/`fork_sync` descrevem a
   **resposta**. `create_strategy: set-fields` validava os `--set` contra esses

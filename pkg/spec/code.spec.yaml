@@ -912,9 +912,10 @@ commands:
   # Corpo descoberto no fork (app/api/controller/repo/create_fork.go). A nota
   # anterior dizia que a API exigia a flag CODE_FORK_ENABLED: isso é falso para o
   # servidor OSS — não existe tal flag em harness/harness, a rota é
-  # incondicional. O que existe é dependência de VERSÃO: a rota entrou no main em
-  # 2026-12-08, e a imagem latest usada pelo e2e pode ser anterior (ver
-  # INVARIANTE 6).
+  # incondicional. O que existe é dependência de VERSÃO: a rota está no main de
+  # harness/harness, e a imagem latest usada pelo e2e não a tem. A data de
+  # entrada no main é desconhecida — o clone disponível é raso, então git log -S
+  # enxerga um único commit e confunde snapshot com origem (INVARIANTE 6).
 
   - command: create repository:fork
     verb: create
