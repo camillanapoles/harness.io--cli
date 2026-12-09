@@ -300,6 +300,18 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 
 	persistResolvedIdentity(resolved, resolvedIdentity)
 
+	// Harness Open Source has no account, org or project dimension, so these
+	// three checks must stop here. Letting them fall through to the Cloud path
+	// sent a request to /ng/api/accounts/ on a connection that only serves
+	// /api/v1 — the resulting failure then aborted the whole status, so an OSS
+	// profile that had just authenticated correctly reported rc=1.
+	if auth.IsOSSFlavor(resolved.Flavor) {
+		r.Status.Account = skip
+		r.Status.Org = &skip
+		r.Status.Project = &skip
+		return r
+	}
+
 	// softErr wraps a 403 as a warning for SAT and scoped tokens — they may lack enumeration
 	// permissions but still have resource-level access.
 	softErr := func(err error) checkResult {
@@ -515,7 +527,19 @@ func notSetResult(source, envVar, noun string) checkResult {
 	}
 }
 
+// skipMarker is what runStatusChecks writes for a check that does not apply to
+// this server family — Harness Open Source has no account, org or project.
+const skipMarker = "skipped"
+
 func statusValue(ok, warn bool, value, errMsg string) string {
+	// "Not applicable" is not "broken". Painting a red X here made an OSS
+	// profile look like a failed check while every real check had passed.
+	if !ok && !warn && errMsg == skipMarker {
+		if value == "" {
+			return console.WithColor(console.ColorBlack, "- not applicable")
+		}
+		return console.WithColor(console.ColorBlack, "- "+value)
+	}
 	var icon string
 	switch {
 	case ok:
@@ -597,7 +621,7 @@ func printStatus(r statusResult) {
 	if r.OrgID != "" || r.Status.Org != nil {
 		org := r.Status.Org
 		if org == nil {
-			org = &checkResult{OK: false, Error: "skipped"}
+			org = &checkResult{OK: false, Error: skipMarker}
 		}
 		add("Org", sv(*org, func() string {
 			if org.OK && org.Name != "" {
@@ -609,7 +633,7 @@ func printStatus(r statusResult) {
 	if r.ProjectID != "" || r.Status.Project != nil {
 		proj := r.Status.Project
 		if proj == nil {
-			proj = &checkResult{OK: false, Error: "skipped"}
+			proj = &checkResult{OK: false, Error: skipMarker}
 		}
 		add("Project", sv(*proj, func() string {
 			if proj.OK && proj.Name != "" {
