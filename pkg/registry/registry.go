@@ -1149,10 +1149,11 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	}
 	addFlag(cmd.Flags(), specOut)
 	registerMutationFlags(cmd, cs)
-	if ep.FileBody == spec.FileBodyRequired {
+	switch ep.FileBody {
+	case spec.FileBodyRequired:
 		addFlag(cmd.Flags(), specFile)
 		_ = cmd.MarkFlagRequired("file")
-	} else if ep.FileBody == spec.FileBodyOptional {
+	case spec.FileBodyOptional:
 		addFlag(cmd.Flags(), specFile)
 	}
 	if cs.ConfirmMode != spec.ConfirmNone {

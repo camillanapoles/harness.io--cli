@@ -31,7 +31,7 @@ func runConfirmGate(mode string, verb string, noun string, id string, isTTY bool
 		return nil
 	}
 	if !isTTY {
-		return fmt.Errorf("Request canceled: stdin is not a terminal; re-run with --force to skip this prompt")
+		return fmt.Errorf("request canceled: stdin is not a terminal; re-run with --force to skip this prompt")
 	}
 
 	gerund := verbGerund(verb)
@@ -42,10 +42,10 @@ func runConfirmGate(mode string, verb string, noun string, id string, isTTY bool
 		line, err := readLine()
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return fmt.Errorf("Reading confirmation: %w", err)
+			return fmt.Errorf("reading confirmation: %w", err)
 		}
 		if !confirmYes(line) {
-			return fmt.Errorf("Request canceled")
+			return fmt.Errorf("request canceled")
 		}
 
 	case spec.ConfirmID:
@@ -53,10 +53,10 @@ func runConfirmGate(mode string, verb string, noun string, id string, isTTY bool
 		line, err := readLine()
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return fmt.Errorf("Reading confirmation: %w", err)
+			return fmt.Errorf("reading confirmation: %w", err)
 		}
 		if !confirmIDMatches(line, id) {
-			return fmt.Errorf("Identifier did not match — request canceled")
+			return fmt.Errorf("identifier did not match — request canceled")
 		}
 	}
 
