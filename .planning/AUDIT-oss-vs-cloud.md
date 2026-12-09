@@ -52,6 +52,29 @@ Isso não é "bug a corrigir" — é **decisão de produto**. Duas rotas honesta
 - **Rota A (adapter OSS):** manter o CLI e adicionar um modo `--oss`/profile que reescreve `/gateway/code/api/v1` → `/api/v1`, remove `accountIdentifier`, troca auth por token do OSS. Entrega valor imediato com o que já existe; cobertura limitada a `code` + `pipeline`.
 - **Rota B (CLI OSS nativo):** novo conjunto de specs contra `/api/v1` puro, auth própria do OSS, e **construir/rodar o servidor OSS** como base de teste. É o que o usuário descreveu ("construção server se necessário").
 
+## 4b. PROVA EMPÍRICA (CI, `harness/harness` rodando)
+
+Executado no GitHub Actions (\`.github/workflows/oss-compat.yml\`), container \`harness/harness:latest\` na porta 3000:
+
+| Path | HTTP | Body | Leitura |
+|---|---|---|---|
+| `/api/v1/user` | **401** | `{"message":"Unauthorized"}` | **API real** — existe, pede auth |
+| `/api/v1/spaces` | **405** | — | **API real** — method not allowed |
+| `/api/v1/repos` | **405** | — | **API real** — method not allowed |
+| `/api/v1/zzz-control` | 404 | `404 page not found` | controle: 404 funciona |
+| `/api/v1/system/info` | 404 | `404 page not found` | não existe no OSS |
+| `/code/api/v1/repos` | **200** | `<!DOCTYPE html>` | **SPA frontend, não API** |
+| `/gateway/code/api/v1/repos` | 200 | `<!DOCTYPE html>` | **não existe** |
+| `/ng/api/accounts` | 200 | `<!DOCTYPE html>` | **não existe** |
+| `/zzz-nonexistent-control` | 200 | `<!DOCTYPE html>` | **catch-all confirmado** |
+
+**Interpretação:** o servidor tem catch-all que devolve a SPA (HTML 200) para qualquer path desconhecido. Por isso os 200 em `/code/api/v1`, `/gateway/*` e `/ng/api/*` **não são rotas** — são a SPA. Os únicos paths com comportamento de API são `/api/v1/*` (401/405/404 coerentes).
+
+**Veredito final: CONFIRMADO.** O CLI atual **não funciona** contra o Harness OSS. Não é configuração de URL — os paths não existem.
+
+### Nota de nomenclatura (validado)
+`github.com/harness/gitness` (module path no `go.mod`) **é o mesmo repositório** que `github.com/harness/harness` (id `16607898`, redirect confirmado). "gitness" é o nome histórico do projeto, preservado como module path Go e nos imports. Não são dois projetos.
+
 ## 5. Bloqueios de ambiente para validar de verdade
 
 - `go` **ausente** no sandbox (nem apt: sem root)
