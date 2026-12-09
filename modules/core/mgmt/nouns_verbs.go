@@ -5,16 +5,10 @@ package mgmt
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/jedib0t/go-pretty/v6/text"
-
 	"github.com/harness/cli/v3/pkg/cmdctx"
-	"github.com/harness/cli/v3/pkg/console"
-	"github.com/harness/cli/v3/pkg/format"
 	"github.com/harness/cli/v3/pkg/spec"
 )
 
