@@ -33,6 +33,35 @@ Last activity: 2026-12-09 — auditoria retrospectiva da execução E2E e reconc
 
 Progress: 67% por fases: Fase 1 e critérios da Fase 3 verificados; Fase 2 segue aberta até resolver a evidência de REQ-205. Não interpretar o percentual como M2 concluído.
 
+### O que esta branch apurou sobre REQ-205 (medido, não inferido)
+
+O blocker não é a ausência de teste: os dois comandos eram **incalculáveis**.
+`create_strategy: set-fields` validava `--set parent_ref` contra os campos do
+noun `fork`, que descrevem a **resposta** — a chamada morria no cliente, sem
+requisição. Corrigido para `body_fn` + `no_fields: true` (o padrão de
+`create pr`), com `createForkBodyFn` / `forkSyncBodyFn` registrados em
+`modules/code/code.go`.
+
+Levantamento das tags, por `api.github.com` (o clone local é raso e não serve
+como cronologia):
+
+```
+main de harness/harness   Post("/fork")      ✔   (43f0026, "create fork API", 2025-09-03)
+                          Post("/fork-sync") ✔
+v2.28.0 v2.28.2 v2.28.3   nenhuma rota       ✘
+v3.0.0  v3.3.0            nenhuma rota       ✘
+```
+
+`harness/harness:latest` sai de release, então **nenhuma imagem publicada pode
+servir `/fork`** — é por isso que a prova é impossível hoje, e não por falta de
+teste. O e2e passa a distinguir `404 page not found` (rota ausente → warning,
+sai 0) de `404 Not Found` (rota presente → defeito do cliente, sai 1), e publica
+o estado em `req205-blocked-by-image` e a identidade do servidor em
+`server-docker_harness_harness_latest`. Registrado como INVARIANTE 6.
+
+Reabrir quando houver release contendo `43f0026`; o e2e volta a provar sozinho,
+sem mudança de código.
+
 ## Performance Metrics
 
 **Velocity:**

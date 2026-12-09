@@ -41,14 +41,65 @@ jobs:
           key: go-build-${{ hashFiles('**/*.go', 'go.sum', 'go.mod') }}
           restore-keys: go-build-
 
+      # Artifact BODIES and job logs both come back empty through the API;
+      # artifact NAMES are readable. So the build error is encoded into a name,
+      # which is how the preflight failure was diagnosed after five blind runs.
+      # hashFiles() cannot help here: it resolves against the workspace, not /tmp.
       - name: Build CLI
-        run: go build -ldflags "-X main.version=e2e" -o bin/harness ./cmd/harness
+        run: |
+          set +e
+          go build -ldflags "-X main.version=e2e" -o bin/harness ./cmd/harness \
+            2>&1 | tee build.log
+          RC=${PIPESTATUS[0]}
+          if [ $RC -ne 0 ]; then
+            SLUG=$(grep -m1 -E '\.go:[0-9]+:[0-9]+' build.log \
+              | sed -E 's#^[^ ]*/##' | tr -c 'A-Za-z0-9._-' '_' | cut -c1-160)
+          else
+            SLUG=ok
+          fi
+          echo "BUILD_SLUG=${SLUG:-unknown}" >> "$GITHUB_ENV"
+          echo "::error title=build-${SLUG:-unknown}::build rc=$RC"
+          exit $RC
+
+      - name: Publish build verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ env.BUILD_SLUG || 'no-output' }}
+          path: build.log
+          if-no-files-found: ignore
 
       - name: server:status before start
         run: ./bin/harness get server:status || true
 
       - name: Start OSS via the CLI
-        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
+        run: |
+          set +e
+          ./bin/harness execute server:start --port 3000 --data /tmp/oss-data \
+            2>&1 | tee server-start.log
+          RC=${PIPESTATUS[0]}
+          # Which runtime served the API decides which version of the API this
+          # whole workflow measures. A pinned binary and harness/harness:latest
+          # are different products across releases, and "the endpoint 404s" is
+          # only interpretable once the runtime is known.
+          RT=$(sed -nE 's/^Runtime: ([a-z]+) .*/\1/p' server-start.log | head -1)
+          IMG=$(sed -nE 's/^Subindo ([^ ]+) .*/\1/p' server-start.log | head -1)
+          # Artifact names reject : / | * < > " \ ? and whitespace, and the image
+          # tag carries all the interesting punctuation. Sanitising loses the ":"
+          # in harness/harness:latest but keeps the tag recognisable.
+          RT_SLUG=$(printf '%s_%s' "${RT:-unknown}" "${IMG:-none}" \
+            | tr -c 'A-Za-z0-9._-' '_' | cut -c1-100)
+          echo "OSS_RUNTIME=${RT_SLUG}" >> "$GITHUB_ENV"
+          echo "::notice title=runtime::${RT:-unknown} ${IMG:-}"
+          exit $RC
+
+      - name: Publish runtime identity
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ env.OSS_RUNTIME || 'unknown' }}
+          path: server-start.log
+          if-no-files-found: ignore
 
       - name: Prove the API contract
         run: |
@@ -217,6 +268,71 @@ jobs:
           run ./bin/harness list pr e2e-repo
           exit $FAILED
 
+      # REQ-205: fork and fork-sync are the only code operations whose contract
+      # was never exercised against OSS. Both endpoints exist in the server
+      # (app/router/api.go: POST /fork and POST /fork-sync), so the claim is
+      # testable rather than assumed.
+      #
+      # create repository:fork needs parent_ref — the SPACE the fork is created
+      # in, not the upstream repo — and fork-sync needs the upstream branch's
+      # current sha, so the sha is read from the upstream afterwards.
+      - name: Fork a repository and sync it (REQ-205)
+        run: |
+          set +e
+          FAILED=0
+          run() {
+            OUT=$("$@" 2>&1); RC=$?
+            MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
+            echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+            if [ $RC -ne 0 ]; then
+              echo "::error title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+              echo "$OUT" | head -n 10
+              FAILED=1
+            fi
+          }
+
+          # Distinguish "our CLI is broken" from "this image predates the
+          # endpoint". chi answers `404 page not found` when the ROUTE is absent
+          # and `404 Not Found` when the route exists and the repo does not. Only
+          # the second is a defect in this repository; the first is version skew
+          # and has to be reported with its remedy (INVARIANTE 6).
+          FORK_OUT=$(./bin/harness create repository:fork e2e-repo \
+            --set identifier=e2e-fork --set parent_ref=default 2>&1)
+          FORK_RC=$?
+          echo "$FORK_OUT" | head -n 3
+          if echo "$FORK_OUT" | grep -q "404 page not found"; then
+            # Measured against the release tags: /fork is in main but in none of
+            # v2.28.0, v2.28.2, v2.28.3 or v3.0.0/v3.3.0. It has never shipped, and
+            # harness/harness:latest comes from a release, so no published image
+            # can have it. Failing here would make this workflow permanently red
+            # for a gap outside this repository — exactly what INVARIANTE 5
+            # forbids — while passing silently would fake a proof. So the state is
+            # carried out in the artifact name instead, and REQ-205 stays open.
+            echo "::warning title=req205-blocked-by-image::/fork is in harness/harness main but in no release tag; the image under test cannot have it. REQ-205 stays UNPROVEN."
+            echo "REQ205=blocked-by-image" >> "$GITHUB_ENV"
+            echo "blocked-by-image" > req205.txt
+            exit 0
+          fi
+          if [ $FORK_RC -ne 0 ]; then
+            echo "::error title=fork-call-failed::rc=$FORK_RC with the route present — this is a client defect, not a version skew"
+            exit 1
+          fi
+          run ./bin/harness get repository e2e-fork
+
+          # fork-sync needs the upstream branch head; a guessed sha is a 400 from
+          # the server, which would be blamed on the CLI.
+          SHA=$(./bin/harness get branch e2e-repo/main -o json 2>/dev/null \
+            | python3 scripts/extract-branch-sha.py 2>/dev/null)
+          echo "::notice title=upstream sha::${SHA:-<empty>}"
+          if [ -z "$SHA" ]; then
+            echo "::error title=fork-sync::could not read the upstream main sha"
+            exit 1
+          fi
+
+          run ./bin/harness execute repository:fork_sync e2e-fork \
+            --set branch=main --set branch_commit_sha="$SHA" --set branch_upstream=main
+          exit $FAILED
+
       # REQ-207 + REQ-203: on an OSS profile a Cloud-only command must fail for
       # the RIGHT reason. Before the adapter it failed with a DNS error or a
       # 404 from a host that does not exist; the requirement is that the CLI
@@ -278,3 +394,16 @@ jobs:
 
       - name: server:status after stop
         run: ./bin/harness get server:status || true
+
+      - name: Publish REQ-205 verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # A step cannot set the name it uploads under in the same breath, so the
+          # export lives in the fork step ($GITHUB_ENV) and reaches here. Names are
+          # the only channel that survives: job logs come back empty and artifact
+          # bodies are unreadable.
+          name: req205-${{ env.REQ205 || 'unset' }}
+          path: req205.txt
+          if-no-files-found: ignore
+

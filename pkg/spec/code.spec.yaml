@@ -32,7 +32,7 @@ help_text: |
 
   Supported: png, jpg, jpeg, gif, webp, svg (inline images); mp4, mov, webm (links).
 
-  ### Forking a repository (requires CODE_FORK_ENABLED)
+  ### Forking a repository
 
   A fork is a private copy that keeps a link to its upstream. Create it in a
   target space, then sync branches from upstream as they advance:
@@ -909,8 +909,13 @@ commands:
   # ── fork (G1: alinhamento com harness/harness — POST /repos/{id}/fork) ──────
   # Variants do repository: `create repository:fork` cria o fork (recurso novo),
   # `execute repository:fork_sync` traz commits do upstream (ação sobre existente).
-  # API requer a flag CODE_FORK_ENABLED no SaaS; corpo descoberto no fork
-  # (app/api/controller/repo/create_fork.go) e confirmado na API reference.
+  # Corpo descoberto no fork (app/api/controller/repo/create_fork.go). A nota
+  # anterior dizia que a API exigia a flag CODE_FORK_ENABLED: isso é falso para o
+  # servidor OSS — não existe tal flag em harness/harness, a rota é
+  # incondicional. O que existe é dependência de VERSÃO: a rota está no main de
+  # harness/harness, e a imagem latest usada pelo e2e não a tem. A data de
+  # entrada no main é desconhecida — o clone disponível é raso, então git log -S
+  # enxerga um único commit e confunde snapshot com origem (INVARIANTE 6).
 
   - command: create repository:fork
     verb: create
@@ -926,7 +931,16 @@ commands:
     endpoint:
       method: POST
       path: /code/api/v1/repos/{{ctx.id}}/fork
-      create_strategy: set-fields
+      # The body has exactly three keys — CreateForkInput in
+      # app/api/controller/repo/create_fork.go: {parent_ref, identifier,
+      # fork_branch} — and the fork noun carries none of them, because its fields
+      # describe the repo that comes back. Building the body from mutable noun
+      # fields is therefore impossible: `--set parent_ref=...` was rejected
+      # client-side with `unknown or read-only field "parent_ref"` before a
+      # request ever went out. A body_fn reads ctx.SetArgs instead and no_fields
+      # turns the field validation off, which is how `create pr` already works.
+      body_fn: create_fork_body
+      no_fields: true
       create_body_wrap: ""
       text_header: "\nForked {{ctx.id}} → {{it.identifier}}\n"
       text_footer: "{{url(it)}}\n"
@@ -945,11 +959,15 @@ commands:
     endpoint:
       method: POST
       path: /code/api/v1/repos/{{ctx.id}}/fork-sync
-      create_strategy: set-fields
+      # Same shape as fork: ForkSyncInput is {branch, branch_commit_sha,
+      # branch_upstream} and the fork_sync noun only describes the response
+      # (already_ancestor, new_commit_sha). The server defaults branch_upstream
+      # to branch, so an omitted flag is simply absent from the body.
+      body_fn: fork_sync_body
+      no_fields: true
       create_body_wrap: ""
-      text_header: "\nSynced fork branch {{flags.branch}} → {{it.new_commit_sha}}\n"
-
-  # ── pr ──────────────────────────────────────────────────────────────────────
+      text_header: "\nSynced fork branch {{ctx.setArgs.branch}} → {{it.new_commit_sha}}\n"
+      text_footer: "{{url(it)}}\n"
 
   - command: list pr:mine
     verb: list

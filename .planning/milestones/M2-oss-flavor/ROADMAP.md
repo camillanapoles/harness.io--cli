@@ -63,3 +63,34 @@ Plans:
 | REQ-205 | `repository:fork` e `repository:fork_sync` operam contra OSS | 2 — **UNPROVEN**: artefato `req205-blocked-by-image` no run `48229273635` |
 | REQ-206 | CI prova CRUD de repo + PR contra OSS real | 3 — **PASS** no run `48229273635` |
 | REQ-207 | Nenhuma etapa do e2e exige conta Cloud | 3 — **PASS** no run `48229273635` |
+
+## REQ-205 — decisão: bloqueado pelo servidor, não pendente no cliente
+
+Medido em 2026-12-09 (run `48229273635`, artifact `req205-blocked-by-image`):
+
+```
+main de harness/harness   Post("/fork")      ✔   (introduzido em 43f0026, 2025-09-03)
+                          Post("/fork-sync") ✔
+v2.28.0 v2.28.2 v2.28.3   nenhuma rota       ✘
+v3.0.0  v3.3.0            nenhuma rota       ✘
+```
+
+`harness/harness:latest`, que é o que `execute server:start` sobe, sai de uma
+release. **Nenhuma imagem publicada pode servir `/fork`**, então REQ-205 é
+improvável contra qualquer servidor OSS distribuído — a lacuna é do processo de
+release do servidor, não deste cliente.
+
+O que foi feito no cliente, e está provado:
+
+- os dois comandos existiam mas eram **incalculáveis**: `create_strategy:
+  set-fields` validava `--set parent_ref` contra campos de exibição do noun
+  `fork` (que descrevem a resposta), recusando no cliente antes de qualquer
+  requisição. Trocado por `body_fn` + `no_fields: true`, o mesmo padrão de
+  `create pr`.
+- o e2e distingue `404 page not found` (rota ausente → servidor antigo, sai 0
+  com warning) de `404 Not Found` e demais erros (rota presente → defeito do
+  cliente, sai 1). A distinção fica registrada em INVARIANTE 6 e no nome do
+  artifact.
+
+Reabrir quando existir uma release de `harness/harness` que contenha `43f0026`;
+o e2e volta a provar sozinho, sem mudança de código.
