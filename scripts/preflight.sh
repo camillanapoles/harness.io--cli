@@ -41,15 +41,31 @@ if ! command -v go >/dev/null 2>&1; then
 fi
 
 FAILED=0
+# annotate turns one output line into a GitHub annotation. The job log service
+# has repeatedly answered EOF in this repository, so an annotation is often the
+# only way a failure is readable at all.
+annotate() {
+  local title="$1" line="$2"
+  [ -n "${GITHUB_ACTIONS:-}" ] || return 0
+  printf '::error title=%s::%s\n' "$title" "$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')"
+}
+
 step() {
   local name="$1"; shift
   printf '\n\033[1m==> %s\033[0m\n' "$name"
-  local start
+  local start out rc
   start=$(date +%s)
-  if "$@"; then
+  out=$("$@" 2>&1); rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" -eq 0 ]; then
     printf '    ok (%ss)\n' "$(( $(date +%s) - start ))"
   else
     printf '    \033[31mFAILED\033[0m (%ss)\n' "$(( $(date +%s) - start ))" >&2
+    # Surface the concrete lines, not just the step name: "preflight failed"
+    # alone is what made the earlier CI failures undiagnosable.
+    printf '%s\n' "$out" | grep -E '\.go:|not gofmt-clean|^/' | head -n 15 | while IFS= read -r l; do
+      annotate "$name" "$l"
+    done
     FAILED=1
   fi
 }
@@ -60,26 +76,41 @@ check_gofmt() {
   local bad
   bad=$(gofmt -l . 2>/dev/null | grep -v '^$' || true)
   if [ -n "$bad" ]; then
-    echo "these files are not gofmt-clean:" >&2
-    echo "$bad" | sed 's/^/    /' >&2
-    echo "fix with: gofmt -w \$(gofmt -l .)" >&2
+    echo "these files are not gofmt-clean:"
+    echo "$bad" | sed 's/^/    /'
+    echo "fix with: gofmt -w \$(gofmt -l .)"
     return 1
   fi
   return 0
 }
 
+# This repository has TWO Go modules: the CLI at the root and the har plugin
+# under modules/har, which PR CI builds as well (go.sum and modules/har/go.sum
+# are both cache inputs). `./...` from the root silently ignores the nested
+# module, so vet and build have to visit each one explicitly — otherwise
+# preflight says "clean" for a tree CI would reject.
+MODULES="./ modules/har"
+
 # 2. vet. Catches the shape of error CI reported as "imported and not used"
 #    (the build break) plus printf and struct-tag mistakes.
 check_vet() {
-  go vet ./... 2>&1 | head -40
-  return "${PIPESTATUS[0]}"
+  local rc=0 m
+  for m in $MODULES; do
+    echo "-- vet $m"
+    ( cd "$m" && go vet ./... 2>&1 | head -40; exit "${PIPESTATUS[0]}" ) || rc=1
+  done
+  return $rc
 }
 
 # 3. Build. An unused import is a build failure, and CI's lint job reports it as
 #    a typecheck finding — worth catching with the compiler itself.
 check_build() {
-  go build ./... 2>&1 | head -40
-  return "${PIPESTATUS[0]}"
+  local rc=0 m
+  for m in $MODULES; do
+    echo "-- build $m"
+    ( cd "$m" && go build ./... 2>&1 | head -40; exit "${PIPESTATUS[0]}" ) || rc=1
+  done
+  return $rc
 }
 
 step "gofmt" check_gofmt

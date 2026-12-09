@@ -328,6 +328,20 @@ func injectUrlFn(env map[string]any, ctx *cmdctx.Ctx, noun *spec.NounDef) {
 		if uiBase == "" {
 			uiBase = ctx.Auth.APIUrl
 		}
+		if auth.IsOSSFlavor(ctx.Auth.Flavor) {
+			// The url_path in the spec is the Cloud UI route
+			// (/ng/account/{account}/all/code/orgs/.../repos/{repo}/...), which
+			// Open Source does not serve. Printing it produced a link with an
+			// empty account segment: /ng/account//all/code/...
+			// Rebuild it for OSS; fall through to the Cloud shape when the path
+			// is one this translation was not measured against.
+			if ossPath := auth.OSSUIPath(result, auth.OSSUIContext{
+				Base:  uiBase,
+				Space: ctx.Auth.Space,
+			}); ossPath != "" {
+				return ossPath
+			}
+		}
 		return strings.TrimRight(uiBase, "/") + result
 	}
 	env["url"] = urlFn

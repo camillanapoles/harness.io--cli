@@ -231,3 +231,63 @@ func qualifyOSSRepoPath(mapped, space string) (string, bool) {
 
 	return ossAPIRoot + "/repos/" + space + "%2F" + id + sub, true
 }
+
+// OSSUIContext is where an Open Source profile expects to find a resource in
+// the UI. The repository identifier is not part of it: it is already present in
+// the Cloud path being translated.
+type OSSUIContext struct {
+	Base  string // UI base URL (no trailing slash)
+	Space string
+}
+
+// ossCurrentRepoMarker is the one segment both UI shapes share. A Cloud profile
+// addresses a repository sub-page as
+// /ng/account/{account}/all/code[/orgs/{org}/projects/{proj}]/repos/{repo}/{page};
+// Open Source serves /spaces/{space}/repos/{repo}/{page} instead. Everything up
+// to and including /repos/ is therefore disposable.
+const ossCurrentRepoMarker = "/repos/"
+
+// OSSUIPath translates a Cloud UI path into the Open Source equivalent.
+//
+// Measured in the OSS end-to-end job: `create pr` succeeded against the server
+// and then printed
+// http://localhost:3000/ng/account//all/code/repos/e2e-repo/pulls/1/conversation
+// — double slash where the account id is empty, and an /ng/ route the OSS UI
+// does not serve. A correct result with a dead link is still a broken result,
+// so the path is rebuilt rather than patched.
+//
+// Only the repository-scoped shapes are translated. Anything else returns ""
+// and the caller keeps the original path: guessing at UI routes that were never
+// measured would be worse than printing a link that does not resolve.
+func OSSUIPath(cloudUIPath string, c OSSUIContext) string {
+	if c.Base == "" {
+		return ""
+	}
+	i := strings.Index(cloudUIPath, ossCurrentRepoMarker)
+	if i < 0 {
+		return ""
+	}
+	rest := cloudUIPath[i+len(ossCurrentRepoMarker):]
+	// The Cloud path carries the repository identifier immediately after
+	// /repos/, already substituted by the template, so it is read from the path
+	// rather than re-derived from the response item.
+	repo := rest
+	sub := ""
+	if j := strings.Index(rest, "/"); j >= 0 {
+		repo, sub = rest[:j], rest[j+1:]
+	}
+	if repo == "" {
+		return ""
+	}
+	space := c.Space
+	if space == "" {
+		space = DefaultOSSSpace
+	}
+	out := strings.TrimRight(c.Base, "/") + "/spaces/" + space + "/repos/" + repo
+	// Sub-resources are addressed with a slash, not the percent-encoded repo
+	// separator: this is the UI route, not the API one.
+	if sub != "" {
+		out += "/" + sub
+	}
+	return out
+}
