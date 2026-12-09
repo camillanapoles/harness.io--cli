@@ -131,6 +131,11 @@ tasks:
     cmds:
       - go run ./cmd/testexpr/main-testexpr.go {{.CLI_ARGS}}
 
+  preflight:
+    desc: Run the blocking CI checks locally, cheapest first (fails fast before a push)
+    cmds:
+      - ./scripts/preflight.sh
+
   check:specs:
     desc: Validate all *.spec.yaml files
     deps: [build:main, build:har]

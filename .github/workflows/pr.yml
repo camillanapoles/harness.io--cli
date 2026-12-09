@@ -139,8 +139,51 @@ jobs:
           if-no-files-found: error
 
   # ------------------------------------------------------------------- lint ---
+  # ------------------------------------------------------------------ lint ---
+  # Lint and Specs run FIRST and BLOCK everything else.
+  #
+  # The order is the point. They are the two cheapest checks (lint 18s, specs
+  # ~20s) that catch the mistakes CI kept surfacing after a full four-minute
+  # run: one broken import, one reflowed comment, one unformatted file. Testing
+  # and the OSS contract cannot say anything useful about a tree that does not
+  # compile cleanly, so paying for them before knowing that is waste.
+  #
+  # "Gate-driven" in one line: cheap checks first, everything else only on
+  # success, and the failure names the file and line in the job summary.
+  # ------------------------------------------------------------- preflight ---
+  # Same script a developer runs before pushing (scripts/preflight.sh). Running
+  # it in CI too is the point: one definition of "clean", so "it passed locally"
+  # and "it passed in CI" cannot drift apart.
+  preflight:
+    name: Preflight (blocker)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: gofmt + vet + build
+        run: |
+          OUT=$(./scripts/preflight.sh 2>&1); RC=$?
+          echo "$OUT"
+          if [ $RC -eq 1 ]; then
+            echo "$OUT" | grep -E 'not gofmt-clean|^    [a-zA-Z0-9_./-]+\.go|FAILED' | head -n 20 | while read -r line; do
+              MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+              echo "::error title=preflight::$MSG"
+            done
+          fi
+          exit $RC
+
   lint:
-    name: Lint
+    name: Lint (blocker)
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
@@ -184,31 +227,11 @@ jobs:
           install-mode: goinstall
           only-new-issues: true
 
-      - name: Report pre-existing findings (does not block)
-        if: always()
-        continue-on-error: true
-        run: |
-          go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
-          "$(go env GOPATH)/bin/golangci-lint" run ./... --timeout 10m \
-            > /tmp/debt.txt 2>&1 || true
-          COUNT=$(grep -cE '^[a-zA-Z0-9_./-]+\.go:[0-9]+' /tmp/debt.txt || true)
-          echo "findings pré-existentes: $COUNT"
-          head -n 20 /tmp/debt.txt
-          {
-            echo "## Dívida pré-existente de lint"
-            echo ""
-            echo "**$COUNT** findings fora do escopo deste PR. Não bloquearam."
-            echo ""
-            echo '```'
-            head -n 30 /tmp/debt.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice title=Lint debt::$COUNT findings pré-existentes (visíveis, não bloqueantes)"
 
   # ------------------------------------------------------------------- test ---
   test:
     name: Unit tests
-    needs: changes
+    needs: [changes, preflight, lint, specs]
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -247,8 +270,8 @@ jobs:
 
   # ------------------------------------------------------------------ specs ---
   specs:
-    name: Specs
-    needs: changes
+    name: Specs (blocker)
+    needs: [changes, preflight]
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -319,7 +342,7 @@ jobs:
   # --------------------------------------------------------------- contrato ---
   contract:
     name: OSS contract
-    needs: changes
+    needs: [changes, preflight, lint]
     if: needs.changes.outputs.oss == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -367,3 +390,43 @@ jobs:
       - name: Stop the server
         if: always()
         run: docker rm -f oss || true
+
+  # ------------------------------------------------------------------ debt ---
+  # Pre-existing findings live here, OUT of the critical path.
+  #
+  # They used to be the last step of the lint job, which meant 36s of compiling
+  # golangci-lint twice (once for the gate, once for the report) on every run,
+  # and it made the lint job look slow when the actual gate takes 18s. Debt is
+  # informational: it belongs in a job that is allowed to fail, not in the one
+  # that decides whether the PR may proceed.
+  debt:
+    name: Lint debt (informational)
+    needs: [changes, lint]
+    if: needs.changes.outputs.go == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Count pre-existing findings
+        continue-on-error: true
+        run: |
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+          "$(go env GOPATH)/bin/golangci-lint" run ./... --timeout 10m > /tmp/debt.txt 2>&1 || true
+          COUNT=$(grep -cE '^[a-zA-Z0-9_./-]+\.go:[0-9]+' /tmp/debt.txt || true)
+          echo "::notice title=Lint debt::$COUNT findings pré-existentes (visíveis, não bloqueantes)"
+          {
+            echo "## Dívida pré-existente de lint"
+            echo ""
+            echo "**$COUNT** findings fora do escopo deste PR. Não bloquearam."
+            echo ""
+            echo '```'
+            head -n 30 /tmp/debt.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

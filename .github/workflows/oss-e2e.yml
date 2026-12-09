@@ -226,7 +226,12 @@ jobs:
       - name: Cloud-only command refuses cleanly on OSS
         run: |
           set +e
-          OUT=$(./bin/harness list eval_dataset 2>&1); RC=$?
+          # list service is a builtin Cloud command that calls /ng/api/servicesV2.
+          # The first attempt used list eval_dataset, which is a plugin module:
+          # without the plugin installed the CLI answers '"eval_dataset" is not a
+          # valid noun for "list"', a resolution error that never reaches the
+          # adapter and therefore proves nothing about REQ-203.
+          OUT=$(./bin/harness list service 2>&1); RC=$?
           MSG=$(echo "$OUT" | tr '\n' '~' | tr -d '%' | head -c 400)
           echo "::notice title=Cloud-only on OSS rc=$RC::$MSG"
 
