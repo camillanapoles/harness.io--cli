@@ -30,7 +30,7 @@ func DoWithProxyCheck(hc *http.Client, req *http.Request) (*http.Response, error
 
 func networkError(err error, apiURL string) error {
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
-		return fmt.Errorf("cannot reach %s — host not found. Check the API URL in your profile.", apiURL)
+		return fmt.Errorf("cannot reach %s: host not found (check the API URL in your profile)", apiURL)
 	}
 	var uerr *url.Error
 	if errors.As(err, &uerr) {

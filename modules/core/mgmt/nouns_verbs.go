@@ -320,4 +320,3 @@ func nounCmdSpec(nc *nounCmd) *spec.CommandSpec {
 	}
 	return nc.cs
 }
-

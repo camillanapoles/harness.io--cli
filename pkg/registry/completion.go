@@ -278,7 +278,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 		completionFn := r.flagCompletionFns[f.CompletionFn]
 		if completionFn == nil {
 			if cs.External {
-				_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 					return execPluginCompletion(r, cs.Module)
 				})
 			}
@@ -303,7 +303,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 	}
 
 	if cs.External {
-		_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return execPluginCompletion(r, cs.Module)
 		})
 		return
@@ -314,7 +314,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 	}
 	ep := listSpec.Endpoint
 	cspec := ep.Completion
-	cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		parentId := ""
 		if f.ParentFromArg >= 0 && f.ParentFromArg < len(args) {
 			parentId = args[f.ParentFromArg]
@@ -337,7 +337,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 
 // wireProfileCompletion registers tab-completion for the --profile flag by reading the local config file.
 func wireProfileCompletion(cmd *cobra.Command) {
-	cmd.RegisterFlagCompletionFunc("profile", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+_ = cmd.RegisterFlagCompletionFunc("profile", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		cfg, err := config.LoadConfig()
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveError

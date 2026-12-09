@@ -720,7 +720,7 @@ func (r *Registry) wireGlobalFlagCompletion(cmd *cobra.Command, flag, noun strin
 	}
 	ep := listSpec.Endpoint
 	cspec := ep.Completion
-	cmd.RegisterFlagCompletionFunc(flag, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	_ = cmd.RegisterFlagCompletionFunc(flag, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		ctx, err := r.buildCompletionCtx(cmd, VerbList, noun, "")
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveError
@@ -1062,7 +1062,7 @@ func (r *Registry) bindWorkflowCmd(cmd *cobra.Command, cs *spec.CommandSpec, fn 
 	}
 	if nd := r.GetNoun(cs.Noun); nd != nil && nd.MultiLevel {
 		addFlag(cmd.Flags(), specLevel)
-		cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return specLevelValues, cobra.ShellCompDirectiveNoFileComp
 		})
 	}
@@ -1124,7 +1124,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 		} else {
 			addFlags(cmd.Flags(), specFormat, specJson, specRaw, specFields, specListFields)
 		}
-		cmd.RegisterFlagCompletionFunc("fields", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("fields", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			fields := r.ResolveCommandFields(cs)
 			ids := make([]string, 0, len(fields))
 			for _, f := range fields {
@@ -1161,7 +1161,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	}
 	if nd := r.GetNoun(cs.Noun); nd != nil && nd.MultiLevel {
 		addFlag(cmd.Flags(), specLevel)
-		cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return specLevelValues, cobra.ShellCompDirectiveNoFileComp
 		})
 	}

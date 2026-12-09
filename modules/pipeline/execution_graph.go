@@ -37,16 +37,6 @@ var skipStepTypes = map[string]bool{
 	"NG_EXECUTION":     true,
 }
 
-// followSkipStepTypes extends skipStepTypes with container nodes that have no
-// meaningful log content of their own and should not get SSE streams.
-var followSkipStepTypes = map[string]bool{
-	"PIPELINE_SECTION":        true,
-	"STAGES_STEP":             true,
-	"NG_EXECUTION":            true,
-	"STRATEGY":                true,
-	"IntegrationStageStepPMS": true,
-}
-
 func statusIcon(status string) string {
 	s := format.BucketStyles[format.ClassifyExecutionStatus(status)]
 	return console.WithColor(console.Color(s.AnsiCode), s.NodeGlyph)
