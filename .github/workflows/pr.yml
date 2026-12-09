@@ -116,14 +116,41 @@ jobs:
           install-mode: goinstall
           only-new-issues: true
 
+      # Failure output becomes annotations, not just log lines.
+      #
+      # The action log service has repeatedly answered EOF in this repository
+      # (the log blob is not reachable from this environment), so a red job has
+      # been undiagnosable: the error exists, nobody can read it. Annotations are
+      # served from a different endpoint and always arrive.
       - name: Unit tests
-        run: go test ./... -race -count=1
+        run: |
+          emit() { printf '%s\n' "$1" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}' | xargs -0 -I{} echo "::error title=$2::{}"; }
+          OUT=$(go test ./... -race -count=1 2>&1) && { echo "$OUT" | tail -n 20; exit 0; }
+          echo "$OUT" | grep -E '^(---|FAIL|# |.*\.go:[0-9]+)' | head -n 25 | while read -r line; do
+            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+            echo "::error title=go test::$MSG"
+          done
+          echo "$OUT" | tail -n 40
+          exit 1
 
       - name: Build
-        run: task build
+        run: |
+          OUT=$(task build 2>&1) && { echo "$OUT" | tail -n 10; exit 0; }
+          echo "$OUT" | grep -E '\.go:[0-9]+|error|cannot|undefined' | head -n 25 | while read -r line; do
+            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+            echo "::error title=build::$MSG"
+          done
+          echo "$OUT" | tail -n 40
+          exit 1
 
       - name: Validate specs
-        run: task check:specs
+        run: |
+          OUT=$(task check:specs 2>&1) && { echo "$OUT" | tail -n 10; exit 0; }
+          echo "$OUT" | tail -n 30 | while read -r line; do
+            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+            echo "::error title=check:specs::$MSG"
+          done
+          exit 1
 
   # ------------------------------------------------------------------- gate ---
   gate:
