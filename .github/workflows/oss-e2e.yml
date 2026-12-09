@@ -75,7 +75,7 @@ jobs:
         run: |
           set +e
           OUT=$(./bin/harness auth login --api-url http://localhost:3000 \
-            --api-token "$OSS_PAT" --flavor oss --overwrite 2>&1)
+            --api-token "$OSS_PAT" --flavor oss --space default --overwrite 2>&1)
           RC=$?
           echo "$OUT"
           MSG=$(echo "$OUT" | tr '\n' '~' | tr -d '%' | head -c 500)
@@ -98,7 +98,7 @@ jobs:
           run ./bin/harness list repository
           run ./bin/harness get repository e2e-repo
           run ./bin/harness list branch e2e-repo
-          run ./bin/harness create repository:fork e2e-repo --set identifier=e2e-fork parent_ref=rt
+          run ./bin/harness create repository:fork e2e-repo --set identifier=e2e-fork parent_ref=default
           run ./bin/harness list pipeline
           exit 0
 

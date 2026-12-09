@@ -233,6 +233,7 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 		UserID:           identity.UserID,
 		ServiceAccountID: identity.ServiceAccountID,
 		Flavor:           flavor,
+		Space:            cmdctx.GetString(ctx.FlagValues, "space"),
 	}
 	if err := config.SaveConfig(cfg); err != nil {
 		return fmt.Errorf("saving profile: %w", err)

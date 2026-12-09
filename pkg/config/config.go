@@ -53,6 +53,7 @@ type Profile struct {
 	UserID           string   `yaml:"user_id,omitempty"`            // Harness user uuid; set when UserType == UserTypeUser
 	ServiceAccountID string   `yaml:"service_account_id,omitempty"` // service account's own identifier (SATs have no uuid); set when UserType == UserTypeServiceAccount
 	Flavor           string   `yaml:"flavor,omitempty"`             // FlavorCloud (default when empty) or FlavorOSS
+	Space            string   `yaml:"space,omitempty"`              // OSS only: parent space for repositories (default "default")
 }
 
 type Config struct {

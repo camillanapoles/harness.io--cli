@@ -418,7 +418,11 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	ossFlavor := auth.IsOSSFlavor(c.resolved.Flavor)
 	reqPath := r.Path
 	if ossFlavor {
-		tr := auth.ToOSSPath(r.Path)
+		space := c.resolved.Space
+		if space == "" {
+			space = auth.DefaultOSSSpace
+		}
+		tr := auth.ToOSSPathInSpace(r.Path, space)
 		if !tr.Supported {
 			return nil, nil, auth.OSSUnsupportedError(r.Method, r.Path, tr.Reason)
 		}
@@ -450,6 +454,20 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 		var err error
 		if body, err = applyBodyFn(r); err != nil {
 			return nil, nil, err
+		}
+	}
+
+	// Harness Open Source refuses standalone repositories ("Parent space
+	// required"), so a repository create carries the space in the body.
+	if ossFlavor && r.Method == "POST" && reqPath == "/api/v1/repos" {
+		if m, ok := body.(map[string]any); ok {
+			if _, exists := m["parent_ref"]; !exists {
+				space := c.resolved.Space
+				if space == "" {
+					space = auth.DefaultOSSSpace
+				}
+				m["parent_ref"] = space
+			}
 		}
 	}
 

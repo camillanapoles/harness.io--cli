@@ -72,6 +72,10 @@ func IsOSSFlavor(flavor string) bool {
 	return strings.EqualFold(strings.TrimSpace(flavor), config.FlavorOSS)
 }
 
+// DefaultOSSSpace is where Harness Open Source puts repositories when no space
+// is configured. The server creates it on first login.
+const DefaultOSSSpace = "default"
+
 // ToOSSPath translates a Cloud API path to the Harness Open Source contract.
 //
 // Rules, in order:
@@ -79,7 +83,20 @@ func IsOSSFlavor(flavor string) bool {
 //  2. /code/api/v1… → /api/v1…   (the OSS repo/PR API lives at the API root).
 //  3. A known Cloud-only prefix → Supported=false with the reason.
 //  4. Anything else → Supported=false, because guessing is worse than refusing.
+//
+// Repository listing is the one shape that differs structurally: OSS scopes
+// repositories to a space (GET /api/v1/spaces/{space}/repos), while Cloud lists
+// them per org/project at /repos. Use ToOSSPathInSpace when a space is known.
 func ToOSSPath(cloudPath string) OSSPathResult {
+	return toOSSPath(cloudPath, "")
+}
+
+// ToOSSPathInSpace is ToOSSPath with the OSS space applied to repo listing.
+func ToOSSPathInSpace(cloudPath, space string) OSSPathResult {
+	return toOSSPath(cloudPath, space)
+}
+
+func toOSSPath(cloudPath, space string) OSSPathResult {
 	p := cloudPath
 	if p == "" {
 		return OSSPathResult{Path: p, Supported: false, Reason: "empty path"}
@@ -95,7 +112,12 @@ func ToOSSPath(cloudPath string) OSSPathResult {
 
 	// 2. Code module maps onto the API root.
 	if strings.HasPrefix(p, ossRewritePrefix+"/") {
-		return OSSPathResult{Path: ossAPIRoot + strings.TrimPrefix(p, ossRewritePrefix), Supported: true}
+		mapped := ossAPIRoot + strings.TrimPrefix(p, ossRewritePrefix)
+		// OSS scopes repository listing to a space; Cloud lists per org/project.
+		if space != "" && mapped == ossAPIRoot+"/repos" {
+			mapped = ossAPIRoot + "/spaces/" + space + "/repos"
+		}
+		return OSSPathResult{Path: mapped, Supported: true}
 	}
 	if p == ossRewritePrefix {
 		return OSSPathResult{Path: ossAPIRoot, Supported: true}

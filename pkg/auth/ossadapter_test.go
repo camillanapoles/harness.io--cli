@@ -138,3 +138,21 @@ func TestToOSSPathRejectsRelativeCloudPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestToOSSPathInSpace(t *testing.T) {
+	// Repository listing is space-scoped on OSS; everything else is unchanged.
+	if got := ToOSSPathInSpace("/code/api/v1/repos", "team-a"); got.Path != "/api/v1/spaces/team-a/repos" {
+		t.Fatalf("space listing = %q", got.Path)
+	}
+	// Without a space the path stays at the API root (server may still accept it).
+	if got := ToOSSPathInSpace("/code/api/v1/repos", ""); got.Path != "/api/v1/repos" {
+		t.Fatalf("no-space listing = %q", got.Path)
+	}
+	// A repo-scoped path is not a listing and must not gain a space segment.
+	if got := ToOSSPathInSpace("/code/api/v1/repos/r1", "team-a"); got.Path != "/api/v1/repos/r1" {
+		t.Fatalf("repo by id = %q", got.Path)
+	}
+	if got := ToOSSPathInSpace("/code/api/v1/repos/r1/pullreq", "team-a"); got.Path != "/api/v1/repos/r1/pullreq" {
+		t.Fatalf("pullreq list = %q", got.Path)
+	}
+}

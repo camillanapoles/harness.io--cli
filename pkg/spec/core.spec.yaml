@@ -167,6 +167,8 @@ commands:
       - name: flavor
         description: 'Server family: cloud (default) or oss for Harness Open Source (harness/harness)'
         completion_values: [cloud, oss]
+      - name: space
+        description: 'With --flavor oss: parent space for repositories (default "default")'
 
   - command: auth setscope
     verb: auth
