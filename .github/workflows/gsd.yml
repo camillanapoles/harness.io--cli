@@ -7,7 +7,23 @@ name: GSD Foundation
 on:
   push:
     branches: [main]
+    paths:
+      - '.gsd/**'
+      - '.planning/**'
+      - 'scripts/gsd-*.sh'
+      - 'AGENTS.md'
+      - '.github/workflows/gsd.yml'
   pull_request:
+    paths:
+      - '.gsd/**'
+      - '.planning/**'
+      - 'scripts/gsd-*.sh'
+      - 'AGENTS.md'
+      - '.github/workflows/gsd.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gsd:
@@ -20,6 +36,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24' # GSD Core pede >=24, GSD Graph pede >=22
+
+      - name: Cache GSD Core
+        uses: actions/cache@v4
+        with:
+          path: .claude/gsd-core
+          key: gsd-core-${{ hashFiles('.gsd/versions.json') }}
+          restore-keys: gsd-core-
 
       - name: Install foundation (GSD Core + Graph + Ponytail)
         run: ./scripts/gsd-install.sh

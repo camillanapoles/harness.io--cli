@@ -79,3 +79,13 @@ scripts/gsd-graph-sync.sh   # sincroniza o grafo de conhecimento
 - Não sobrescrever `AGENTS.md` do repo com o `AGENTS.md` do Ponytail — Ponytail entra como softskill (`.gsd/skills/ponytail/`), não como substituto.
 - Não commitar `.gsd-graph/` (regenerável) nem `.claude/` (runtime local, já gitignored).
 - Não rodar `gsd-autonomous` sem plano validado (Regra 3).
+
+## 9. CI/CD incremental (custo e cache)
+
+O CI deve rodar **só o que a mudança afeta**, e nunca dois runs do mesmo workflow na mesma ref.
+
+- `concurrency: {group: workflow-ref, cancel-in-progress: true}` em todo workflow.
+- `paths:` por workflow: `ci` só em Go/specs; `gsd` só em `.gsd`/`.planning`/scripts.
+- Cache: `.claude/gsd-core` por `versions.json`; `~/.cache/go-build`+`bin/` por hash dos `.go`.
+- `changes.yml` é o portão de impacto reutilizável (`workflow_call`) com outputs `go|gsd|oss|docs`.
+- Regra: não desligar o `oss-e2e` para economizar — ele pegou 5 bugs reais. Filtrar, não remover.

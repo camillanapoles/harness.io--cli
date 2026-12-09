@@ -1,0 +1,83 @@
+name: Changes
+
+# Portão de impacto: decide o que o resto do CI precisa rodar.
+# Um único job barato (~5s) evita iniciar jobs caros (build Go, e2e com Docker).
+#
+# Consumidores usam:
+#   needs: changes
+#   if: needs.changes.outputs.go == 'true'
+#
+# Outputs são strings ("true"/"false") porque é o que o GitHub expõe entre jobs.
+
+on:
+  workflow_call:
+    outputs:
+      go:
+        description: Go code, specs or module wiring changed
+        value: ${{ jobs.detect.outputs.go }}
+      gsd:
+        description: GSD/planning foundation changed
+        value: ${{ jobs.detect.outputs.gsd }}
+      oss:
+        description: OSS flavor code changed (auth/client/server/specs)
+        value: ${{ jobs.detect.outputs.oss }}
+      docs:
+        description: Only docs/planning changed
+        value: ${{ jobs.detect.outputs.docs }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      gsd: ${{ steps.filter.outputs.gsd }}
+      oss: ${{ steps.filter.outputs.oss }}
+      docs: ${{ steps.filter.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            go:
+              - '**.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'Taskfile.yml'
+              - 'pkg/spec/**'
+              - 'modules/**'
+              - '.golangci.yml'
+            gsd:
+              - '.gsd/**'
+              - '.planning/**'
+              - 'scripts/gsd-*.sh'
+              - 'AGENTS.md'
+            oss:
+              - 'modules/server/**'
+              - 'pkg/auth/**'
+              - 'pkg/client/**'
+              - 'pkg/config/**'
+              - 'pkg/spec/server.spec.yaml'
+              - 'pkg/spec/code.spec.yaml'
+            docs:
+              - '**.md'
+              - '.planning/**'
+              - 'docs/**'
+
+      - name: Report
+        run: |
+          echo "go=${{ steps.filter.outputs.go }} gsd=${{ steps.filter.outputs.gsd }} oss=${{ steps.filter.outputs.oss }} docs=${{ steps.filter.outputs.docs }}"
+          {
+            echo "| Área | Mudou |"
+            echo "|---|---|"
+            echo "| go | ${{ steps.filter.outputs.go }} |"
+            echo "| gsd | ${{ steps.filter.outputs.gsd }} |"
+            echo "| oss | ${{ steps.filter.outputs.oss }} |"
+            echo "| docs | ${{ steps.filter.outputs.docs }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

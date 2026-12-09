@@ -19,6 +19,10 @@ on:
       - 'pkg/client/**'
       - '.github/workflows/oss-e2e.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   e2e:
     name: CLI starts OSS and talks to it
@@ -34,6 +38,15 @@ jobs:
           cache-dependency-path: |
             go.sum
             modules/har/go.sum
+
+      - name: Cache Go build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            bin/
+          key: go-build-${{ hashFiles('**/*.go', 'go.sum', 'go.mod') }}
+          restore-keys: go-build-
 
       - name: Build CLI
         run: go build -ldflags "-X main.version=e2e" -o bin/harness ./cmd/harness
