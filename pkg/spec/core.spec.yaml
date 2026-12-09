@@ -131,6 +131,13 @@ commands:
 
       --api-url accepts a harness.io hostname ("app.harness.io") or a full URL
       ("https://app.harness.io"). Both forms are expanded to a full URL automatically.
+
+      Harness Open Source (free, self-hosted; see the server module):
+          harness execute server:start
+          harness auth login --api-url http://localhost:3000 --api-token <oss-token> --flavor oss
+        --flavor oss skips the Cloud PAT-format and account checks, omits
+        accountIdentifier/Harness-Account, and rewrites /code/api/v1/* to /api/v1/*.
+        Create the token in the OSS UI, or via POST /api/v1/user/tokens.
     no_auth: true
     handler_type: workflow
     workflow_id: login
@@ -157,6 +164,9 @@ commands:
       - name: force-save
         is_bool: true
         description: With --sso, save credentials and profile even if post-login steps (org/project picker) fail
+      - name: flavor
+        description: 'Server family: cloud (default) or oss for Harness Open Source (harness/harness)'
+        completion_values: [cloud, oss]
 
   - command: auth setscope
     verb: auth

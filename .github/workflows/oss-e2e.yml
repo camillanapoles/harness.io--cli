@@ -71,13 +71,11 @@ jobs:
           echo "OSS_PAT=$PAT" >> "$GITHUB_ENV"
           echo "::notice title=Auth OSS::access=$([ -n "$ACCESS" ] && echo ok || echo fail) pat=$([ -n "$PAT" ] && echo ok || echo fail)"
 
-      - name: Write an oss-flavor profile
+      - name: Log in with --flavor oss
         run: |
           ./bin/harness auth login --api-url http://localhost:3000 \
-            --api-token "$OSS_PAT" --no-validate --overwrite || true
-          echo "--- config ---"
-          python3 hack/mark-oss-flavor.py
-          echo "::notice title=Profile written::ok"
+            --api-token "$OSS_PAT" --flavor oss --overwrite
+          echo "::notice title=Login OSS::ok"
 
       - name: Run code commands against OSS
         run: |
