@@ -5,9 +5,16 @@
         "source": "directory",
         "path": "./.claude/plugins/ponytail"
       }
+    },
+    "rea": {
+      "source": {
+        "source": "github",
+        "repo": "morluto/rea"
+      }
     }
   },
   "enabledPlugins": {
-    "ponytail@ponytail": true
+    "ponytail@ponytail": true,
+    "rea@rea": true
   }
 }

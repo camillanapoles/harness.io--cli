@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate de sessão: GSD Core + Ponytail workspace plugin + knowledge graph.
+# Gate de sessão: GSD Core + Ponytail + configuração REA + knowledge graph.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 FAIL=0
@@ -9,9 +9,12 @@ bad()  { echo "  ✗ $1"; FAIL=1; }
 CORE_VER=$(node -e "console.log(require('./.gsd/versions.json').gsd_core)")
 PONYTAIL_VER=$(node -e "console.log(require('./.gsd/versions.json').ponytail)")
 PONYTAIL_REPO=$(node -e "console.log(require('./.gsd/versions.json').ponytail_repo)")
+REA_VER=$(node -e "console.log(require('./.gsd/versions.json').rea)")
+REA_REPO=$(node -e "console.log(require('./.gsd/versions.json').rea_repo)")
+REA_NODE_MIN=$(node -e "console.log(require('./.gsd/versions.json').rea_node_min)")
 PONYTAIL_DIR=".claude/plugins/ponytail"
 
-echo "== Fundação GSD Core + Ponytail plugin =="
+echo "== Fundação GSD Core + Ponytail + REA =="
 
 # 1. Versioned workspace rules and continuity.
 [ -f .gsd/GSD.md ] && ok ".gsd/GSD.md (regras + continuidade)" || bad ".gsd/GSD.md ausente"
@@ -82,6 +85,40 @@ else
   bad ".claude/settings.json não configura o marketplace/plugin local"
 fi
 
+if node - "$REA_REPO" <<'NODE'
+const fs = require('node:fs');
+const [repo] = process.argv.slice(2);
+try {
+  const settings = JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'));
+  const market = settings.extraKnownMarketplaces?.rea;
+  process.exit(
+    market?.source?.source === 'github' &&
+    market.source.repo === repo &&
+    settings.enabledPlugins?.['rea@rea'] === true ? 0 : 1
+  );
+} catch {
+  process.exit(1);
+}
+NODE
+then
+  ok "REA marketplace GitHub $REA_REPO habilitado; release auditada $REA_VER"
+else
+  bad ".claude/settings.json não configura REA de $REA_REPO"
+fi
+
+CURRENT_NODE=$(node -p "process.versions.node")
+if node - "$CURRENT_NODE" "$REA_NODE_MIN" <<'NODE'
+const [current, minimum] = process.argv.slice(2).map(v => v.split('.').map(Number));
+const newer = current[0] > minimum[0] || (current[0] === minimum[0] &&
+  (current[1] > minimum[1] || (current[1] === minimum[1] && current[2] >= minimum[2])));
+process.exit(newer ? 0 : 1);
+NODE
+then
+  ok "Node $CURRENT_NODE atende o mínimo REA $REA_NODE_MIN"
+else
+  echo "  ! Node $CURRENT_NODE abaixo do mínimo REA $REA_NODE_MIN; plugin está configurado, mas MCP pode não iniciar neste host"
+fi
+
 for s in ponytail ponytail-review ponytail-audit ponytail-debt ponytail-gain ponytail-help; do
   if [ -e ".claude/skills/$s" ]; then
     bad "Skill duplicada em .claude/skills/$s — remova cópia antiga ou resolva a customização"
@@ -98,14 +135,14 @@ fi
 
 # 6. Interoperability: the repository guide describes both frameworks.
 if grep -q "GSD" AGENTS.md && grep -qi "ponytail" AGENTS.md; then
-  ok "Interoperabilidade: AGENTS.md referencia GSD + Ponytail plugin"
+  ok "Interoperabilidade: AGENTS.md referencia GSD + Ponytail plugin (REA documentado)"
 else
   bad "Interoperabilidade: AGENTS.md não referencia GSD + Ponytail"
 fi
 
 echo
 if [ "$FAIL" -eq 0 ]; then
-  echo "GATE PASSOU — GSD Core + Ponytail plugin + grafo verificados."
+  echo "GATE PASSOU — GSD Core + Ponytail + configuração REA + grafo verificados."
   echo "Nota: o host Claude Code pode pedir aprovação/trust ao ativar hooks do plugin."
   exit 0
 else

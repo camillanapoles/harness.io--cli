@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: executing
 progress:
   total_phases: 3
-  completed_phases: 3
+  completed_phases: 2
   total_plans: 3
-  completed_plans: 3
-  percent: 100
+  completed_plans: 2
+  percent: 67
 ---
 
 # Project State
@@ -25,33 +25,42 @@ montar, cachear e recuperar, não reimplementar.
 
 ## Current Position
 
-Phase: 3 of 3 in M2 (CI proves the OSS contract) — CLOSED
-Plan: 1 of 1 in current phase
-Status: REQ-206 e REQ-207 provados no e2e; REQ-205 **bloqueado pelo servidor**,
-        não pendente no cliente (ver ROADMAP M2).
-Last activity: 2026-12-09 — `OSS End-to-End` verde (run 48229273635, commit 4943eed)
-        e `PR` verde (run 48229281473). Artifacts do e2e:
-        `build-ok`, `server-docker_harness_harness_latest`,
-        `req205-blocked-by-image`.
-        Antes disso, fase independente 05: Ponytail upstream como plugin de
-        workspace, gate validado (merge #17).
+Fase 1 concluída. Fase 2 parcial: REQ-204 tem evidência de CRUD; REQ-205 (fork/sync) permanece **UNPROVEN** contra a imagem release no run `48229273635` (artefato `req205-blocked-by-image`).
+Fase 3 (prova E2E dos critérios REQ-206/207) passou no mesmo run: CRUD + PR, recusa Cloud-only sem credencial Cloud e persistência após restart.
+M2 ainda não está completo por causa de REQ-205. Próxima ação é GSD discuss/plan para definir uma prova compatível com a versão do servidor que o CLI realmente distribui; sem construir/implementar antes de plano validado.
+Política de espaço OSS: **decidida** em `.planning/PROJECT.md` INVARIANTE 2b; não reabrir.
+Last activity: 2026-12-09 — auditoria retrospectiva da execução E2E e reconciliação GSD em `.planning/phases/06-m2-e2e-verification/`.
 
-Progress: [██████████] 100% — o M2 está completo em tudo o que este repositório
-          controla. REQ-205 fica aberto por dependência externa medida, com
-          condição de reabertura escrita: a primeira release de `harness/harness`
-          que contenha `43f0026`.
+Progress: 67% por fases: Fase 1 e critérios da Fase 3 verificados; Fase 2 segue aberta até resolver a evidência de REQ-205. Não interpretar o percentual como M2 concluído.
 
-### REQ-205 — por que não conta como pendência
+### O que esta branch apurou sobre REQ-205 (medido, não inferido)
 
-`POST /repos/{ref}/fork` existe no `main` de `harness/harness` (43f0026,
-2025-09-03) e em **nenhuma** tag de release (v2.28.0, v2.28.2, v2.28.3, v3.0.0,
-v3.3.0). `harness/harness:latest` sai de release, então nenhuma imagem publicada
-pode servir o endpoint. O bloqueio é do release do servidor.
+O blocker não é a ausência de teste: os dois comandos eram **incalculáveis**.
+`create_strategy: set-fields` validava `--set parent_ref` contra os campos do
+noun `fork`, que descrevem a **resposta** — a chamada morria no cliente, sem
+requisição. Corrigido para `body_fn` + `no_fields: true` (o padrão de
+`create pr`), com `createForkBodyFn` / `forkSyncBodyFn` registrados em
+`modules/code/code.go`.
 
-O que dependia deste repositório foi corrigido e está provado nos dois runs
-verdes: os dois comandos eram *incalculáveis* (validação de `--set` contra campos
-de resposta) e agora usam `body_fn` + `no_fields`; e o e2e distingue rota ausente
-de recurso ausente em vez de acusar o cliente (INVARIANTE 6).
+Levantamento das tags, por `api.github.com` (o clone local é raso e não serve
+como cronologia):
+
+```
+main de harness/harness   Post("/fork")      ✔   (43f0026, "create fork API", 2025-09-03)
+                          Post("/fork-sync") ✔
+v2.28.0 v2.28.2 v2.28.3   nenhuma rota       ✘
+v3.0.0  v3.3.0            nenhuma rota       ✘
+```
+
+`harness/harness:latest` sai de release, então **nenhuma imagem publicada pode
+servir `/fork`** — é por isso que a prova é impossível hoje, e não por falta de
+teste. O e2e passa a distinguir `404 page not found` (rota ausente → warning,
+sai 0) de `404 Not Found` (rota presente → defeito do cliente, sai 1), e publica
+o estado em `req205-blocked-by-image` e a identidade do servidor em
+`server-docker_harness_harness_latest`. Registrado como INVARIANTE 6.
+
+Reabrir quando houver release contendo `43f0026`; o e2e volta a provar sozinho,
+sem mudança de código.
 
 ## Performance Metrics
 
@@ -85,15 +94,16 @@ de recurso ausente em vez de acusar o cliente (INVARIANTE 6).
 
 ## Blockers
 
-- `harness-docs-kb` inacessível — revalidar plano quando liberar
-- Go indisponível no sandbox — build/teste em CI (`task build`, `task check:specs`)
+- **REQ-205 não provado:** o run E2E testou a imagem release `harness/harness:latest`, sem a rota `/fork` que existe no source `main`; artefato `req205-blocked-by-image`. Definir plano para validar a superfície realmente distribuída, sem mascarar diferença source/release.
+- `harness-docs-kb` inacessível — revalidar plano quando liberar.
+- Go indisponível no sandbox — build/teste em CI (`task build`, `task check:specs`).
 
 ## Session Continuity
 
 Last session: 2026-12-09
 Current branch: `arena/babe8cd9-harness-io-cli` (base `b5f64e4f29c8a359d98a0d7638d3b5b3dc4cd737`)
-Stopped at: fase independente 05 (Ponytail upstream plugin) concluída com limite de validação do host; M2 fase 3 continua pendente de decisão explícita sobre política de espaço OSS.
-Resume files: `.planning/phases/05-ponytail-plugin/05-01-SUMMARY.md`, `.planning/phases/05-ponytail-plugin/05-01-VERIFICATION.md`; para retomar M2, `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phases/04-oss-modules/04-DIVERGENCES.md`
+Stopped at: Fase 3 do M2 tem prova REQ-206/207; M2 aguarda resolução planejada de REQ-205 (fork/sync não provado pela imagem release).
+Resume files: `.planning/phases/06-m2-e2e-verification/06-01-SUMMARY.md`, `.planning/phases/06-m2-e2e-verification/06-01-VERIFICATION.md`, `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phases/04-oss-modules/04-DIVERGENCES.md`
 
 ## Entrega (2026-12-08)
 
@@ -110,7 +120,7 @@ Resume files: `.planning/phases/05-ponytail-plugin/05-01-SUMMARY.md`, `.planning
 - `scripts/gsd-verify.sh`: PASS; GSD Core runtime, Ponytail canônico/ativo e interoperabilidade verificados.
 - `scripts/gsd-graph-sync.sh` e `gsd-graph repair`: executados; grafo com 840 nós, 81 triplas, 55 fontes; `stale=false`, `projection_stale=false`. 45 itens de revisão permanecem pendentes (não aceitos automaticamente); grafo é artefato regenerável e gitignored.
 - Instalação funcionou em Node 22.22.3 com aviso `EBADENGINE` (Core requer Node ≥24). Go/Docker indisponíveis; nenhuma validação de build ou E2E foi alegada nesta sessão.
-- Revisão da continuidade: M1 concluído, M2 fases 1–2 concluídas, M2 fase 3 pendente. Não executar autonomia até decisão de espaço OSS e plano aprovado.
+- Snapshot histórico antes da decisão de espaço e do run E2E final: M2 fase 3 pendente. Status supersedido pela auditoria GSD de 2026-12-09 em `.planning/phases/06-m2-e2e-verification/`; o blocker atual é REQ-205, não a seleção do espaço.
 
 ## Execução fase independente 05 — tooling (2026-12-09)
 
@@ -118,4 +128,4 @@ Resume files: `.planning/phases/05-ponytail-plugin/05-01-SUMMARY.md`, `.planning
 - Ponytail 5.3.3 agora vem do clone upstream `v5.3.3` em `.claude/plugins/ponytail`, ativado pela configuração de workspace versionada `.claude/settings.json`; a cópia vendorizada `.gsd/skills/` foi removida.
 - Instalador idempotente, gate PASS, JSON/shell syntax/diff checks PASS. O host Claude Code não existe no sandbox, então trust/ativação efetiva não foi testado.
 - GSD Graph depois da migração: 867 nós, 81 triplas, 52 fontes; `stale=false`, `projection_stale=false`; 46 itens de revisão continuam sem resolução automática.
-- M2 fase 3 continua pendente da decisão de política de espaço OSS; esta entrega não a iniciou.
+- Status desta entrega Ponytail foi supersedido pela auditoria posterior: fase 3 passou para REQ-206/207; M2 segue aberto apenas pelo REQ-205 não provado contra a imagem release.
