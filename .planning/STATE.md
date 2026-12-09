@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: complete
+status: executing
 progress:
-  total_phases: 2
-  completed_phases: 2
-  total_plans: 4
-  completed_plans: 4
-  percent: 100
+  total_phases: 3
+  completed_phases: 1
+  total_plans: 3
+  completed_plans: 1
+  percent: 33
 ---
 
 # Project State
@@ -16,16 +16,16 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-08)
 
 **Core value:** harness-cli entrega o conhecimento completo do repo como CLI — spec-driven, descoberta antes de construção.
-**Current focus:** Milestone 1 — alinhamento dos specs com o fork Harness OSS (IaCM/GitOps/CI/CD/Code)
+**Current focus:** Milestone 2 — OSS flavor: o CLI contra o Harness Open Source (`harness/harness`)
 
 ## Current Position
 
-Phase: 2 of 2 (Delivery alignment) — COMPLETE
-Plan: 0 of 2 in current phase
-Status: Milestone complete
-Last activity: 2026-12-08 — Milestone 1 completo (Fase 2: cicd zero gaps; code: 9 gaps documentados, G1 fork = backlog)
+Phase: 1 of 3 in M2 (OSS client adapter) — COMPLETE
+Plan: 1 of 1 in current phase
+Status: Fase 1 entregue e verificada; Fase 2 (OSS-capable modules) pronta
+Last activity: 2026-12-08 — Adapter Cloud→OSS no client (flavor: oss), 20 testes, CI 4/4 verde
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [███░░░░░░░] 33%
 
 ## Performance Metrics
 

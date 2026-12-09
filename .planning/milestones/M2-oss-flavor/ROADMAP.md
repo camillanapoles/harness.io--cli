@@ -14,7 +14,7 @@ O C2 (`modules/server`) já dá ao CLI a capacidade de subir/inpecionar/derrubar
 - Integer phases (1, 2): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
-- [ ] **Phase 1: OSS client adapter** - `flavor: oss` reescreve path/query/headers no client
+- [x] **Phase 1: OSS client adapter** - `flavor: oss` reescreve path/query/headers no client
 - [ ] **Phase 2: OSS-capable modules** - `code` e `server` com specs que servem nos dois flavors
 - [ ] **Phase 3: End-to-end proof** - CI sobe OSS e `harness list repository` funciona de verdade
 
@@ -31,7 +31,7 @@ O C2 (`modules/server`) já dá ao CLI a capacidade de subir/inpecionar/derrubar
 **Plans**: 1 plan
 
 Plans:
-- [ ] 01-01: Implementar `pkg/auth/ossadapter.go` + testes
+- [x] 01-01: Implementar `pkg/auth/ossadapter.go` + testes
 
 ### Phase 2: OSS-capable modules
 **Goal**: `code` funciona contra `/api/v1` e recusa com clareza quando não há contraparte.

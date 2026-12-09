@@ -76,3 +76,18 @@
 - [x] **Módulo `server` (C2) criado**: `modules/server/` + `pkg/spec/server.spec.yaml` — `execute server:start|stop`, `get server:status|logs`. Runtime Docker (harness/harness) ou binário gitness. Readiness real via `/api/v1/user` → 401 (200 é SPA, não API). Registrado em harnessapp.go, spec auto-embedado.
 - [x] **C2 PROVADO NO CI** (run 48193633600): CLI subiu `harness/harness`, provou `/api/v1` (401/405), coletou logs e derrubou — todos os steps verdes. Dois bugs corrigidos: `no_auth` nos comandos locais, readiness via `net/http` (200 = SPA, não API).
 - [ ] **Próximo**: roteamento OSS no client (`flavor: oss` → `/api/v1`, sem `accountIdentifier`).
+
+## GSD Milestone 2 — OSS flavor (2026-12-08)
+
+Fluxo GSD Core seguido: `spec-phase` → `plan-phase` → `execute-phase` → `validate-phase` → `verify-work`.
+
+- [x] **M2 criado**: `.planning/milestones/M2-oss-flavor/ROADMAP.md` — 3 fases, 7 requisitos (REQ-201..207)
+- [x] **Fase 1 (OSS client adapter) COMPLETA e VERIFICADA**:
+  - `03-CONTEXT.md` (4 decisões + evidência) → `03-PLAN.md` (4 tasks) → `03-01-SUMMARY.md` → `03-01-VERIFICATION.md`
+  - `pkg/auth/ossadapter.go`: `ToOSSPath` (reescreve `/code/api/v1`→`/api/v1`, idempotente, recusa Cloud-only e desconhecido), `IsOSSFlavor`, `OSSUnsupportedError`
+  - `pkg/client/client.go`: adapter no ponto único + supressão de `accountIdentifier` em oss
+  - `Flavor` propagado: `config.Profile` → `auth.ResolvedAuth` → `client`
+  - 20 testes; CI 4/4 verde no commit `a01de81`
+  - Bug do linter (ST1005) capturado pela verificação e corrigido
+- [ ] **Fase 2 (OSS-capable modules)**: `code` operando contra `/api/v1` — próxima
+- [ ] **Fase 3 (E2E proof)**: CI com `create repository`/`list repository` reais contra OSS
