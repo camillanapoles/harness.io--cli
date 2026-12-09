@@ -201,3 +201,20 @@ func TestToOSSPathInSpace_LeavesAlreadyQualifiedIDsAlone(t *testing.T) {
 		}
 	}
 }
+
+// One Cloud path, two OSS shapes. Measured: POST to /spaces/{space}/repos is a
+// 405, because creating owns /repos and carries the space in the body.
+func TestToOSSPathInSpaceForMethod(t *testing.T) {
+	if got := ToOSSPathInSpaceForMethod("/code/api/v1/repos", "default", "GET"); got.Path != "/api/v1/spaces/default/repos" {
+		t.Fatalf("GET list = %q", got.Path)
+	}
+	if got := ToOSSPathInSpaceForMethod("/code/api/v1/repos", "default", "POST"); got.Path != "/api/v1/repos" {
+		t.Fatalf("POST create = %q", got.Path)
+	}
+	// Repo-scoped paths are unaffected by the verb.
+	for _, m := range []string{"GET", "PATCH", "DELETE"} {
+		if got := ToOSSPathInSpaceForMethod("/code/api/v1/repos/demo", "default", m); got.Path != "/api/v1/repos/default%2Fdemo" {
+			t.Fatalf("%s repo = %q", m, got.Path)
+		}
+	}
+}

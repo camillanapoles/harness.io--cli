@@ -602,14 +602,20 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	reqPath := r.Path
 	if ossFlavor {
 		space := c.resolveOSSSpace()
-		tr := auth.ToOSSPathInSpace(r.Path, space)
+		tr := auth.ToOSSPathInSpaceForMethod(r.Path, space, r.Method)
 		if !tr.Supported {
 			return nil, nil, auth.OSSUnsupportedError(r.Method, r.Path, tr.Reason)
 		}
 		reqPath = tr.Path
 	}
 
-	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, reqPath))
+	// The path must survive verbatim. OSS addresses a repository as one
+	// percent-encoded segment (/repos/{space}%2F{repo}), and round-tripping that
+	// through url.Parse -> String() decodes %2F to 2F, producing a request to
+	// /repos/default2Fe2e-repo — a 404 that looks exactly like a missing repo.
+	// So the path is taken literally and url.Parse is used only for the query.
+	rawURL := auth.JoinAPIURL(c.resolved.APIUrl, reqPath)
+	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building URL: %w", err)
 	}
@@ -627,7 +633,15 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 			q.Set(k, v)
 		}
 	}
-	u.RawQuery = q.Encode()
+	q2 := q.Encode()
+	if q2 != "" {
+		rawURL += "?" + q2
+	}
+	// Re-parse the literal string so every consumer (request line, error
+	// messages, logs) sees the same bytes that go on the wire.
+	if u, err = url.Parse(rawURL); err != nil {
+		return nil, nil, fmt.Errorf("building URL: %w", err)
+	}
 
 	body := r.Body
 	if r.BodyFn != nil {

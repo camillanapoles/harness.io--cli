@@ -88,15 +88,27 @@ const DefaultOSSSpace = "default"
 // repositories to a space (GET /api/v1/spaces/{space}/repos), while Cloud lists
 // them per org/project at /repos. Use ToOSSPathInSpace when a space is known.
 func ToOSSPath(cloudPath string) OSSPathResult {
-	return toOSSPath(cloudPath, "")
+	return toOSSPath(cloudPath, "", false)
 }
 
 // ToOSSPathInSpace is ToOSSPath with the OSS space applied to repo listing.
 func ToOSSPathInSpace(cloudPath, space string) OSSPathResult {
-	return toOSSPath(cloudPath, space)
+	return toOSSPath(cloudPath, space, true)
 }
 
-func toOSSPath(cloudPath, space string) OSSPathResult {
+// ToOSSPathInSpaceForMethod is ToOSSPathInSpace with the verb taken into account,
+// because one Cloud path can map to two OSS shapes:
+//
+//	GET  /code/api/v1/repos  -> GET  /api/v1/spaces/{space}/repos  (list)
+//	POST /code/api/v1/repos  -> POST /api/v1/repos                 (create)
+//
+// Rewriting the POST as a listing made the server answer 405 Method Not Allowed.
+func ToOSSPathInSpaceForMethod(cloudPath, space, method string) OSSPathResult {
+	isRead := strings.EqualFold(method, "GET") || strings.EqualFold(method, "HEAD")
+	return toOSSPath(cloudPath, space, isRead)
+}
+
+func toOSSPath(cloudPath, space string, listCollection bool) OSSPathResult {
 	p := cloudPath
 	if p == "" {
 		return OSSPathResult{Path: p, Supported: false, Reason: "empty path"}
@@ -120,8 +132,11 @@ func toOSSPath(cloudPath, space string) OSSPathResult {
 	// 2. Code module maps onto the API root.
 	if strings.HasPrefix(p, ossRewritePrefix+"/") {
 		mapped := ossAPIRoot + strings.TrimPrefix(p, ossRewritePrefix)
-		// OSS scopes repository listing to a space; Cloud lists per org/project.
-		if space != "" && mapped == ossAPIRoot+"/repos" {
+		// OSS scopes repository LISTING to a space; Cloud lists per org/project.
+		// Only a read of the collection is a listing. A POST to the same path is
+		// a create, which lives at /repos with the space in the body — rewriting
+		// it to /spaces/{space}/repos produced a 405 from the server.
+		if listCollection && space != "" && mapped == ossAPIRoot+"/repos" {
 			return OSSPathResult{Path: ossAPIRoot + "/spaces/" + space + "/repos", Supported: true}
 		}
 		// OSS addresses a repository as "{space}/{repo}" — a single path segment,
