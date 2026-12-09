@@ -27,23 +27,36 @@ func requireGit() error {
 	return nil
 }
 
-// gitCredentialEnv builds the env vars that inject HTTPS basic auth (email:pat) for
-// host into a git subprocess, without ever touching argv, ~/.gitconfig, or the URL.
-func gitCredentialEnv(host, email, pat string) []string {
+// gitCredentialEnv builds the env vars that inject HTTPS basic auth (email:pat)
+// for a git URL into a subprocess, without touching argv, ~/.gitconfig, or the
+// URL itself.
+//
+// The scope key must carry the SAME scheme the remote uses. Hard-coding https://
+// meant the extraheader silently never matched a plain-http remote — which is
+// exactly what an unconfigured Harness Open Source advertises
+// (http://host:3000/git/{space}/{repo}.git). git then fell back to prompting,
+// found GIT_TERMINAL_PROMPT=0, and failed with "could not read Username"
+// even though a valid PAT was available.
+func gitCredentialEnv(rawURL, email, pat string) ([]string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("could not parse host from git URL %q", rawURL)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("git URL %q uses unsupported scheme %q; only http and https are supported", rawURL, u.Scheme)
+	}
+	// Basic auth is "user:password", so an empty user still sends ":pat" and the
+	// server sees no account. The OSS status populates Email from /api/v1/user,
+	// but a profile written by an older login may not have it yet.
+	if email == "" {
+		return nil, fmt.Errorf("this operation needs the account email for git auth, but the profile has none; run 'harness auth status' once to populate it")
+	}
 	basic := base64.StdEncoding.EncodeToString([]byte(email + ":" + pat))
 	return []string{
 		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=http.https://" + host + "/.extraheader",
+		"GIT_CONFIG_KEY_0=http." + u.Scheme + "://" + u.Host + "/.extraheader",
 		"GIT_CONFIG_VALUE_0=Authorization: Basic " + basic,
-	}
-}
-
-func gitHost(rawURL string) (string, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("could not parse host from git URL %q", rawURL)
-	}
-	return u.Host, nil
+	}, nil
 }
 
 // runGitCommand execs git with args, streaming stdio through, injecting PAT
@@ -53,11 +66,11 @@ func runGitCommand(cc *cmdctx.Ctx, credURL string, args ...string) error {
 	if cc.Auth.PATToken == "" {
 		return fmt.Errorf("this operation requires PAT-based auth (email + PAT); the current auth session has no PAT")
 	}
-	host, err := gitHost(credURL)
+	credEnv, err := gitCredentialEnv(credURL, cc.Auth.Email, cc.Auth.PATToken)
 	if err != nil {
 		return err
 	}
-	env = append(env, gitCredentialEnv(host, cc.Auth.Email, cc.Auth.PATToken)...)
+	env = append(env, credEnv...)
 
 	hlog.Debug("git " + strings.Join(args, " "))
 

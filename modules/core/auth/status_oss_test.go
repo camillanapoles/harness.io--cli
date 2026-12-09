@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	pkgauth "github.com/harness/cli/v3/pkg/auth"
@@ -22,15 +23,32 @@ import (
 // CLI on a connection that can only serve /api/v1.
 type ossServer struct {
 	*httptest.Server
+	mu   sync.Mutex // the handler runs on server goroutines; CI runs -race
 	seen []string
+}
+
+// paths returns a snapshot of everything the server was asked for.
+func (o *ossServer) paths() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]string(nil), o.seen...)
 }
 
 func newOSSServer(t *testing.T) *ossServer {
 	t.Helper()
 	o := &ossServer{}
 	o.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o.mu.Lock()
 		o.seen = append(o.seen, r.URL.Path)
-		if r.URL.Path != "/api/v1/user" {
+		o.mu.Unlock()
+		switch r.URL.Path {
+		case "/api/v1/user":
+			// handled below
+		case "/api/v1/user/memberships":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("[]"))
+			return
+		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"message":"page not found"}`))
 			return
@@ -90,9 +108,9 @@ func TestRunStatusChecks_OSSNeverTouchesCloudEndpoints(t *testing.T) {
 
 	r := runStatusChecks("", "", "")
 
-	for _, p := range srv.seen {
+	for _, p := range srv.paths() {
 		if strings.HasPrefix(p, "/ng/") {
-			t.Fatalf("OSS status asked for a Cloud endpoint %q; served paths: %v", p, srv.seen)
+			t.Fatalf("OSS status asked for a Cloud endpoint %q; served paths: %v", p, srv.paths())
 		}
 	}
 	if !r.Status.Profile.OK {
@@ -124,5 +142,42 @@ func TestStatusValue_SkippedIsNotAFailure(t *testing.T) {
 	// A real failure must keep its error text.
 	if got := statusValue(false, false, "", "boom"); !strings.Contains(got, "boom") {
 		t.Errorf("statusValue = %q, want the real error preserved", got)
+	}
+}
+
+// TestFetchOSSIdentity_LoginGetsAnEmail closes the second half of the same bug.
+// At login the CLI asked /ng/api/user/currentUser, which OSS does not serve, so
+// the profile was saved with an empty email. That stayed invisible until the
+// first git operation, which needs the email as its basic-auth user.
+func TestFetchOSSIdentity_LoginGetsAnEmail(t *testing.T) {
+	srv := newOSSServer(t)
+
+	id := fetchOSSIdentity(srv.URL, "opaque-oss-token")
+	if id.Email != "e2e@example.com" {
+		t.Fatalf("Email = %q, want e2e@example.com: the profile is written from this value", id.Email)
+	}
+	if id.UserID != "e2e" {
+		t.Errorf("UserID = %q, want e2e", id.UserID)
+	}
+	if id.UserType == "" {
+		t.Error("UserType is empty; downstream code distinguishes user from service account")
+	}
+	for _, p := range srv.paths() {
+		if strings.HasPrefix(p, "/ng/") {
+			t.Fatalf("login identity lookup touched a Cloud endpoint %q", p)
+		}
+	}
+}
+
+// TestFetchOSSIdentity_UnreachableIsNotFatal keeps login working when the server
+// is briefly unavailable: an empty identity degrades git auth, but failing the
+// login would discard a credential the user just pasted correctly.
+func TestFetchOSSIdentity_UnreachableIsNotFatal(t *testing.T) {
+	srv := newOSSServer(t)
+	deadURL := srv.URL
+	srv.Close()
+
+	if id := fetchOSSIdentity(deadURL, "tok"); id.Email != "" {
+		t.Fatalf("expected an empty identity, got %+v", id)
 	}
 }

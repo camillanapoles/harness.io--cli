@@ -133,6 +133,122 @@ jobs:
           run ./bin/harness list branch e2e-repo
           exit $FAILED
 
+      # REQ-206: a PR is the one code object that cannot be faked through the
+      # REST API alone — it needs a real commit on a real branch. So this step
+      # pushes over git, which also proves the clone URL the server advertises
+      # is usable with the PAT the CLI stored.
+      - name: Create a commit and a pull request
+        run: |
+          set +e
+          FAILED=0
+          run() {
+            OUT=$("$@" 2>&1); RC=$?
+            MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
+            echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+            if [ $RC -ne 0 ]; then
+              echo "::error title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+              FAILED=1
+            fi
+          }
+
+          # The clone URL is whatever the server advertises; print it so a
+          # mismatch is diagnosable rather than a bare git failure.
+          GIT_URL=$(curl -s "http://localhost:3000/api/v1/repos/default%2Fe2e-repo" \
+            -H "Authorization: Bearer $OSS_PAT" \
+            | python3 -c 'import sys,json;print(json.load(sys.stdin).get("git_url",""))' 2>/dev/null)
+          echo "::notice title=git_url advertised::${GIT_URL:-<empty>}"
+
+          if [ -z "$GIT_URL" ]; then
+            echo "::error title=git_url missing::o servidor não anunciou git_url; git clone/push impossível"
+            exit 1
+          fi
+
+          run ./bin/harness pull repository e2e-repo /tmp/e2e-clone
+
+          cd /tmp/e2e-clone || exit 1
+          git config user.email e2e@example.com
+          git config user.name E2E
+          echo "conteúdo criado pelo e2e" > e2e-file.txt
+          git add e2e-file.txt
+
+          # A brand-new OSS repository has no commits and therefore no branches:
+          # "git clone" says "You appear to have cloned an empty repository".
+          # The default branch is whatever the first push creates, so main has to
+          # be created and pushed before a PR can target it — create_pr answered
+          # 'branch "main" does not exist in the repository'.
+          #
+          # The commit is the ROOT commit and goes onto main; the feature branch
+          # is cut afterwards and carries one commit of its own. Doing it the
+          # other way round produced 'The source branch doesn't contain any new
+          # commits', because e2e-branch and main pointed at the same root.
+          git commit -q -m "commit inicial do e2e"
+          git checkout -q -b main
+          BASIC=$(printf 'e2e:%s' "$OSS_PAT" | base64 -w0)
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.http://localhost:3000/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $BASIC" \
+          GIT_TERMINAL_PROMPT=0 \
+            git push -q origin main 2>&1 | tail -3
+          MAIN_RC=${PIPESTATUS[0]}
+          echo "::notice title=git push main rc=$MAIN_RC::default branch created"
+          [ $MAIN_RC -ne 0 ] && FAILED=1
+
+          git checkout -q -b e2e-branch
+          echo "segundo commit, exclusivo da branch" > e2e-branch-file.txt
+          git add e2e-branch-file.txt
+          git commit -q -m "commit exclusivo da e2e-branch"
+
+          # Same credential mechanism as the main push above; kept inline so a
+          # future reader does not have to chase a variable defined 20 lines up.
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.http://localhost:3000/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $BASIC" \
+          GIT_TERMINAL_PROMPT=0 \
+            git push -q origin e2e-branch 2>&1 | tail -3
+          PUSH_RC=${PIPESTATUS[0]}
+          echo "::notice title=git push rc=$PUSH_RC::branch e2e-branch"
+          [ $PUSH_RC -ne 0 ] && FAILED=1
+          cd "$GITHUB_WORKSPACE" || exit 1
+
+          run ./bin/harness list branch e2e-repo
+          run ./bin/harness create pr e2e-repo --set title="PR criado pelo e2e" \
+            --set source_branch=e2e-branch --set target_branch=main \
+            --set description="prova REQ-206"
+          run ./bin/harness list pr e2e-repo
+          exit $FAILED
+
+      # REQ-207 + REQ-203: on an OSS profile a Cloud-only command must fail for
+      # the RIGHT reason. Before the adapter it failed with a DNS error or a
+      # 404 from a host that does not exist; the requirement is that the CLI
+      # says "this endpoint exists only on Harness Cloud" and no credential is
+      # involved. A run that passes by accident (e.g. the command succeeding)
+      # is a failure here, so both directions are asserted.
+      - name: Cloud-only command refuses cleanly on OSS
+        run: |
+          set +e
+          # list service is a builtin Cloud command that calls /ng/api/servicesV2.
+          # The first attempt used list eval_dataset, which is a plugin module:
+          # without the plugin installed the CLI answers '"eval_dataset" is not a
+          # valid noun for "list"', a resolution error that never reaches the
+          # adapter and therefore proves nothing about REQ-203.
+          OUT=$(./bin/harness list service 2>&1); RC=$?
+          MSG=$(echo "$OUT" | tr '\n' '~' | tr -d '%' | head -c 400)
+          echo "::notice title=Cloud-only on OSS rc=$RC::$MSG"
+
+          if [ $RC -eq 0 ]; then
+            echo "::error title=Cloud-only SUCCEEDED::um comando exclusivo do Cloud passou no OSS — o adapter não recusou"
+            exit 1
+          fi
+          if ! echo "$OUT" | grep -q "only on Harness Cloud"; then
+            echo "::error title=Cloud-only msg::a recusa não citou a razão real (esperado 'only on Harness Cloud')"
+            exit 1
+          fi
+          if echo "$OUT" | grep -qiE "unauthorized|401|403|forbidden|credential|api key"; then
+            echo "::error title=Cloud-only credencial::a recusa mencionou credencial — deveria ser recusa de contrato, não de acesso"
+            exit 1
+          fi
+          echo "::notice title=REQ-203 OK::recusa nomeia a razão do contrato e não envolve credencial"
+
       - name: server:logs
         run: ./bin/harness get server:logs --lines 20
 

@@ -8,6 +8,43 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 > Um pull request dispara **um** workflow. Um push em `main` dispara o que
 > publica. Nada mede a mesma coisa duas vezes.
 
+## A ordem: barato primeiro, caro só no sucesso
+
+Lint e Specs são os dois checks mais baratos do PR (18s e ~20s) e são os que
+mais pegavam erro: um import não usado, um comentário realinhado, um arquivo
+fora do gofmt. Testes e contrato não conseguem dizer nada de útil sobre uma
+árvore que nem formata direito — pagar por eles antes disso é desperdício.
+
+```
+changes → lint (gofmt+vet+build+golangci) → specs → test / contract
+                                        ↘ debt (informativo, nunca bloqueia)
+```
+
+Cada etapa posterior declara `needs:` sobre as anteriores, então uma falha de
+lint **impede** teste e contrato de rodarem. O PR fica vermelho em ~40s com o
+arquivo e a linha nomeados, em vez de ~4min depois de tudo ter rodado.
+
+### Antes de empurrar
+
+```bash
+scripts/preflight.sh          # gofmt + vet + build  (~6s)
+scripts/preflight.sh --full   # + testes
+task preflight                # o mesmo
+```
+
+O script é o mesmo que o job `Lint` roda no CI, de propósito: uma única
+definição de "limpo", para "passou local" e "passou no CI" não divergirem. Ele
+roda como step do próprio job de lint (e não como job separado) porque o
+toolchain já está instalado ali — um segundo job pagava um segundo setup-go
+pelos mesmos três checks.
+
+### O que foi removido do caminho crítico
+
+O job de lint rodava **dois** linters: o gate (18s) e um relatório de dívida
+pré-existente (36s, porque recompilava o golangci-lint). O relatório agora é o
+job `debt`, fora do caminho crítico e permitido a falhar. O gate ficou com a
+única pergunta que ele deve responder: *este branch introduziu um problema?*
+
 ## Estrutura atual
 
 | Workflow | Dispara em | Faz |

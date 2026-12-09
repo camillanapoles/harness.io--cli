@@ -871,6 +871,25 @@ func fetchTokenIdentity(apiURL, token, accountID string) tokenIdentity {
 	return tokenIdentity{Email: email, UserType: config.UserTypeUser, UserID: uuid}
 }
 
+// fetchOSSIdentity resolves the identity for an OSS profile at login time.
+//
+// It reuses fetchOSSUser rather than re-implementing the call, so login and
+// status can never disagree about who the token belongs to — the disagreement
+// would show up much later, as a git authentication failure.
+func fetchOSSIdentity(apiURL, token string) tokenIdentity {
+	a := &auth.ResolvedAuth{APIUrl: apiURL, PATToken: token, Flavor: config.FlavorOSS}
+	user, err := fetchOSSUser(a)
+	if err != nil || user == nil {
+		hlog.Debug("fetching OSS identity at login failed", "error", err)
+		return tokenIdentity{}
+	}
+	return tokenIdentity{
+		Email:    user.Email,
+		UserType: config.UserTypeUser,
+		UserID:   user.UID,
+	}
+}
+
 func fetchCurrentUser(a *auth.ResolvedAuth) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), apiTimeout)
 	defer cancel()

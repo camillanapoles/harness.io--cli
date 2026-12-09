@@ -218,3 +218,62 @@ func TestToOSSPathInSpaceForMethod(t *testing.T) {
 		}
 	}
 }
+
+// TestOSSUIPath_RebuildsRepoScopedLinks is the regression gate for a link the
+// OSS end-to-end job printed after a successful `create pr`:
+//
+//	http://localhost:3000/ng/account//all/code/repos/e2e-repo/pulls/1/conversation
+//
+// The command worked and the link was dead: an /ng/ route Open Source does not
+// serve, with an empty account segment because OSS has no account.
+func TestOSSUIPath_RebuildsRepoScopedLinks(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		ctx  OSSUIContext
+		want string
+	}{
+		{
+			name: "pull request conversation",
+			in:   "/ng/account//all/code/repos/e2e-repo/pulls/1/conversation",
+			ctx:  OSSUIContext{Base: "http://localhost:3000", Space: "default"},
+			want: "http://localhost:3000/spaces/default/repos/e2e-repo/pulls/1/conversation",
+		},
+		{
+			name: "org and project scoped cloud path",
+			in:   "/ng/account/acct/all/code/orgs/org/projects/proj/repos/demo/pulls/7",
+			ctx:  OSSUIContext{Base: "http://localhost:3000", Space: "team"},
+			want: "http://localhost:3000/spaces/team/repos/demo/pulls/7",
+		},
+		{
+			name: "default space when the profile has none",
+			in:   "/ng/account//all/code/repos/demo/files",
+			ctx:  OSSUIContext{Base: "http://localhost:3000"},
+			want: "http://localhost:3000/spaces/default/repos/demo/files",
+		},
+		{
+			name: "repo with no sub-page",
+			in:   "/ng/account//all/code/repos/demo",
+			ctx:  OSSUIContext{Base: "http://localhost:3000", Space: "default"},
+			want: "http://localhost:3000/spaces/default/repos/demo",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := OSSUIPath(tc.in, tc.ctx); got != tc.want {
+				t.Errorf("OSSUIPath(%q)\n got: %s\nwant: %s", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestOSSUIPath_LeavesUnmeasuredRoutesAlone pins the conservative half: a UI
+// route this translation was never measured against must not be guessed at.
+func TestOSSUIPath_LeavesUnmeasuredRoutesAlone(t *testing.T) {
+	if got := OSSUIPath("/ng/account/acct/settings/audit-trail", OSSUIContext{Base: "http://x", Space: "default"}); got != "" {
+		t.Errorf("expected no translation for a non-repo route, got %q", got)
+	}
+	if got := OSSUIPath("/ng/account//all/code/repos/demo/x", OSSUIContext{}); got != "" {
+		t.Errorf("expected no translation without a base URL, got %q", got)
+	}
+}
