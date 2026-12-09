@@ -615,11 +615,31 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	// /repos/default2Fe2e-repo — a 404 that looks exactly like a missing repo.
 	// So the path is taken literally and url.Parse is used only for the query.
 	rawURL := auth.JoinAPIURL(c.resolved.APIUrl, reqPath)
-	u, err := url.Parse(rawURL)
+
+	// Two things must both survive query assembly:
+	//   1. the path is reattached VERBATIM, because its encoding is semantic —
+	//      "/repos/{space}%2F{repo}" is one segment, and url.String() decodes it;
+	//   2. a query already present in the path must be preserved, while the
+	//      params added below are merged in, because callers rely on multi-value
+	//      params keeping their internal delimiters (%2C, %26).
+	rawPath, rawQuery := rawURL, ""
+	if i := strings.Index(rawURL, "?"); i >= 0 {
+		rawPath, rawQuery = rawURL[:i], rawURL[i+1:]
+	}
+	u, err := url.Parse(rawPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building URL: %w", err)
 	}
 	q := u.Query()
+	if rawQuery != "" {
+		if existing, qErr := url.ParseQuery(rawQuery); qErr == nil {
+			for k, vs := range existing {
+				for _, v := range vs {
+					q.Add(k, v)
+				}
+			}
+		}
+	}
 	if !ossFlavor && !r.NoAccountID && !c.NoAccountID {
 		q.Set("accountIdentifier", c.resolved.AccountID)
 	}
@@ -633,15 +653,7 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 			q.Set(k, v)
 		}
 	}
-	q2 := q.Encode()
-	if q2 != "" {
-		rawURL += "?" + q2
-	}
-	// Re-parse the literal string so every consumer (request line, error
-	// messages, logs) sees the same bytes that go on the wire.
-	if u, err = url.Parse(rawURL); err != nil {
-		return nil, nil, fmt.Errorf("building URL: %w", err)
-	}
+	u.RawQuery = q.Encode()
 
 	body := r.Body
 	if r.BodyFn != nil {
