@@ -5,6 +5,12 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
 
+# Deploy concorrente é a única forma de publicar um artefato que nunca
+# existiu; um push novo cancela o anterior do mesmo tipo.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
     name: Publish release

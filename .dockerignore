@@ -1,0 +1,18 @@
+# Keep the build context to what the compiler needs. A smaller context is a
+# faster build and, more importantly, a reproducible one: nothing from a
+# developer's machine leaks into the image.
+.git
+.github
+.claude
+.gsd
+.gsd-graph
+.planning
+node_modules
+bin
+dist
+coverage
+*.md
+!README.md
+.arena
+.cache
+.local

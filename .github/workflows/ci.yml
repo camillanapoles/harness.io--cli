@@ -11,18 +11,9 @@ on:
       - 'pkg/spec/**'
       - 'modules/**'
       - '.golangci.yml'
-  pull_request:
-    paths:
-      - '**.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Taskfile.yml'
-      - 'pkg/spec/**'
-      - 'modules/**'
-      - '.golangci.yml'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

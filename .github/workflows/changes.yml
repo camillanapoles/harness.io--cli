@@ -26,7 +26,7 @@ on:
         value: ${{ jobs.detect.outputs.docs }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: changes-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

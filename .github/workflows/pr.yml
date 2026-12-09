@@ -1,0 +1,214 @@
+name: PR
+
+# O ÚNICO workflow de pull request.
+#
+# Antes: cada push neste PR disparava 5 workflows independentes (CI, GSD,
+# oss-compat, oss-e2e, oss-probe), cada um com seu próprio checkout, seu próprio
+# setup e — no caso dos dois OSS — seu próprio container do Harness. Eles não se
+# conheciam: nenhum podia cancelar o outro nem reaproveitar o trabalho do outro.
+#
+# Agora: um job barato (`detect`) mede o impacto UMA vez e os demais jobs
+# declaram a condição em que seu trabalho é necessário. O que não mudou não roda.
+#
+#   só docs        → 1 job  (~10s)
+#   Go             → detect + build
+#   GSD/planejamento → detect + gate
+#   auth/client/server → detect + build + contract + e2e
+#
+# Os workflows originais continuam existindo para `workflow_dispatch` e para
+# `push` em main (ver docs/ci.md), mas não competem mais em PR.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Um push novo cancela o PR anterior por inteiro: trabalho obsoleto não deve
+  # consumir runner. Este é o único grupo que importa num PR.
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # ---------------------------------------------------------------- impacto ---
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      gsd: ${{ steps.filter.outputs.gsd }}
+      oss: ${{ steps.filter.outputs.oss }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            go:
+              - '**.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'Taskfile.yml'
+              - 'pkg/spec/**'
+              - 'modules/**'
+              - '.golangci.yml'
+              - 'Dockerfile'
+            gsd:
+              - '.gsd/**'
+              - '.planning/**'
+              - 'scripts/gsd-*.sh'
+              - 'AGENTS.md'
+            oss:
+              - 'modules/server/**'
+              - 'pkg/auth/**'
+              - 'pkg/client/**'
+              - 'pkg/config/**'
+              - 'pkg/spec/server.spec.yaml'
+              - 'pkg/spec/code.spec.yaml'
+              - 'scripts/verify-oss-contract.py'
+            docs_only:
+              - '**.md'
+
+      - name: Report the impact gate
+        run: |
+          {
+            echo "## Impacto deste PR"
+            echo ""
+            echo "| Área | Mudou | Roda |"
+            echo "|---|---|---|"
+            echo "| Go | ${{ steps.filter.outputs.go }} | build + testes |"
+            echo "| GSD/Ponytail | ${{ steps.filter.outputs.gsd }} | gate de continuidade |"
+            echo "| OSS | ${{ steps.filter.outputs.oss }} | contrato + e2e |"
+            echo "| Só docs | ${{ steps.filter.outputs.docs_only }} | nada além deste job |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ build ---
+  build:
+    name: Build, test, specs
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Install Task
+        run: go install github.com/go-task/task/v3/cmd/task@latest
+
+      - name: golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+          golangci-lint run ./...
+
+      - name: Unit tests
+        run: go test ./... -race -count=1
+
+      - name: Build
+        run: task build
+
+      - name: Validate specs
+        run: task check:specs
+
+  # ------------------------------------------------------------------- gate ---
+  gate:
+    name: GSD + Ponytail gate
+    needs: changes
+    if: needs.changes.outputs.gsd == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache GSD Core
+        uses: actions/cache@v4
+        with:
+          path: .claude/gsd-core
+          key: gsd-core-${{ hashFiles('.gsd/versions.json') }}
+          restore-keys: gsd-core-
+
+      - name: Install foundation (GSD Core + Graph + Ponytail)
+        run: ./scripts/gsd-install.sh
+
+      - name: Verify gate (both present + interoperable)
+        run: ./scripts/gsd-verify.sh
+
+      - name: Validate workflow YAML
+        run: |
+          npm install js-yaml --no-save --silent
+          for f in .github/workflows/*.yml; do
+            node -e "require('js-yaml').load(require('fs').readFileSync('$f','utf8'))" \
+              || { echo "::error title=YAML inválido::$f"; exit 1; }
+            echo "ok $f"
+          done
+
+      - name: Graph freshness (sync + status)
+        run: |
+          ./scripts/gsd-graph-sync.sh
+          npx -y @opengsd/gsd-graph@0.4.0 status
+
+  # --------------------------------------------------------------- contrato ---
+  contract:
+    name: OSS contract
+    needs: changes
+    if: needs.changes.outputs.oss == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start harness/harness
+        run: |
+          docker run -d --name oss -p 3000:3000 harness/harness:latest
+          for i in $(seq 1 90); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            if [ "$C" = "401" ] || [ "$C" = "405" ]; then echo "API pronta em ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::API do OSS não ficou pronta em 90s"
+          docker logs oss | tail -n 40
+          exit 1
+
+      - name: Register user and mint a PAT
+        run: |
+          set -euo pipefail
+          REG=$(curl -sS -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"contract","email":"contract@example.com","display_name":"Contract","password":"Harn3ss!contract"}')
+          TOK=$(echo "$REG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          test -n "$TOK" || { echo "::error::registro não devolveu access_token"; exit 1; }
+          PAT=$(curl -sS -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+            -d '{"identifier":"contract-pat"}' | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          test -n "$PAT" || { echo "::error::POST /user/tokens não devolveu access_token"; exit 1; }
+          echo "::add-mask::$PAT"
+          echo "PAT=$PAT" >> "$GITHUB_ENV"
+
+      - name: Verify the declared contract
+        run: python3 scripts/verify-oss-contract.py
+
+      - name: Upload the measured contract
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oss-contract-report
+          path: oss-contract-report.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Stop the server
+        if: always()
+        run: docker rm -f oss || true

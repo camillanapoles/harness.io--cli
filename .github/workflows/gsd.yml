@@ -13,16 +13,9 @@ on:
       - 'scripts/gsd-*.sh'
       - 'AGENTS.md'
       - '.github/workflows/gsd.yml'
-  pull_request:
-    paths:
-      - '.gsd/**'
-      - '.planning/**'
-      - 'scripts/gsd-*.sh'
-      - 'AGENTS.md'
-      - '.github/workflows/gsd.yml'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: gate-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
