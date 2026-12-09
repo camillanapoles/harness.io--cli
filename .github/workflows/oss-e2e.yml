@@ -82,6 +82,18 @@ jobs:
           echo "::notice title=Login rc=$RC::$MSG"
           exit $RC
 
+      - name: Debug the OSS paths
+        run: |
+          set +e
+          echo "--- space default existe? ---"
+          curl -s -o /dev/null -w 'GET /api/v1/spaces/default -> %{http_code}\n' http://localhost:3000/api/v1/spaces/default
+          echo "--- repo direto na API ---"
+          curl -s -o /dev/null -w 'GET /api/v1/spaces/default/repos -> %{http_code}\n' http://localhost:3000/api/v1/spaces/default/repos
+          echo "--- config do profile ---"
+          cat "$HOME/.harness/config.yaml" 2>/dev/null | head -n 12
+          echo "--- o que o CLI monta (hlog debug) ---"
+          HARNESS_LOG_LEVEL=debug ./bin/harness list repository 2>&1 | grep -iE "url|GET|path" | head -n 8
+
       - name: Run code commands against OSS
         run: |
           set +e
