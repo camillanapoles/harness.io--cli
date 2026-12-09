@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	pkgauth "github.com/harness/cli/v3/pkg/auth"
 	"github.com/harness/cli/v3/pkg/config"
 	"github.com/harness/cli/v3/pkg/hbase"
 )
@@ -69,7 +70,7 @@ func writeOSSProfile(t *testing.T, apiURL, token string) {
 		t.Fatalf("SaveConfig: %v", err)
 	}
 	// The token lives in its own file, written by the same login flow.
-	if err := SaveCredentials(map[string]*ProfileCredentials{
+	if err := pkgauth.SaveCredentials(map[string]*pkgauth.ProfileCredentials{
 		"default": {Token: token},
 	}); err != nil {
 		t.Fatalf("SaveCredentials: %v", err)
