@@ -70,6 +70,11 @@ report() {
     annotate "$name" "$l"
   done
   FAILED=1
+  # The first failure is terminal. Running vet and build on a tree that already
+  # failed gofmt only buries the cause under later, derived errors — and it is
+  # what made this gate report "gobuild ok" while exiting non-zero: the last
+  # step passed, the first one had not, and nothing said which.
+  echo "FIRST_FAILURE=$name" >&2
   return 1
 }
 
@@ -87,6 +92,16 @@ check_gofmt() {
   [ "$rc" -eq 0 ] && echo "all files formatted"
   return $rc
 }
+
+# A stale build cache can make a check report on yesterday's objects. Go is
+# generally good at this, but the CI cache here is restored with a prefix
+# (restore-keys: go-build-<os>-), which by design matches ANY older key — so a
+# cache built from a different tree can be picked up. --no-cache forces a real
+# rebuild and is the honest way to answer "is this failure real?".
+if [ "${NO_CACHE:-0}" = "1" ]; then
+  echo "preflight: NO_CACHE=1 — rebuilding from scratch"
+  go clean -cache 2>/dev/null || true
+fi
 
 # This repository has TWO Go modules: the CLI at the root and the har plugin
 # under modules/har, which PR CI builds too (go.sum and modules/har/go.sum are
@@ -122,35 +137,28 @@ check_build() {
   return $rc
 }
 
-run_step() {
-  local name="$1" fn="$2" start out rc
-  start=$(date +%s)
-  out=$("$fn" 2>&1)
-  rc=$?
-  report "$name" "$rc" "$out" "$start"
-}
-
-# 4. Tests. Opt-in: the suite is the slow one and CI already gates it after
-#    lint, so it is not worth blocking a quick local iteration on.
-check_test() {
-  local rc=0 m sub src
-  for m in $MODULES; do
-    echo "-- test $m"
-    sub=$( cd "$m" && go test ./... -count=1 2>&1 )
-    src=$?
-    printf '%s\n' "$sub"
-    [ "$src" -eq 0 ] || rc=1
+# run_steps walks the list and STOPS at the first failure. "Fail fast" here is
+# not about speed: a later check on an already-broken tree produces derived
+# errors that point at the wrong file.
+run_steps() {
+  local name fn start out rc
+  while [ "$#" -gt 0 ]; do
+    name="$1"; fn="$2"; shift 2
+    start=$(date +%s)
+    out=$("$fn" 2>&1)
+    rc=$?
+    if ! report "$name" "$rc" "$out" "$start"; then
+      return 1
+    fi
   done
-  return $rc
+  return 0
 }
 
-run_step "gofmt" check_gofmt
-run_step "go vet" check_vet
-run_step "go build" check_build
-
+STEPS=("gofmt" check_gofmt "go vet" check_vet "go build" check_build)
 if [ "$FULL" -eq 1 ]; then
-  run_step "go test" check_test
+  STEPS+=("go test" check_test)
 fi
+run_steps "${STEPS[@]}"
 
 if [ "$FAILED" -ne 0 ]; then
   { [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=preflight::FAILED — see the step marked FAILED above\n'; } || true

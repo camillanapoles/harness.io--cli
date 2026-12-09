@@ -198,7 +198,10 @@ jobs:
           # tee writes the log AS the script runs, so the file exists even if the
           # script dies. Capturing only at the end lost the output twice.
           set +e
-          ./scripts/preflight.sh 2>&1 | tee preflight.log
+          # NO_CACHE=1 forces go clean -cache. The CI cache is restored by
+          # prefix, so it can match a build from a different tree; a gate that
+          # reads stale objects is worse than a slow one.
+          NO_CACHE=1 ./scripts/preflight.sh 2>&1 | tee preflight.log
           RC=${PIPESTATUS[0]}
           OUT=$(cat preflight.log)
           # The job log endpoint answers EOF in this repository, so the definitive
@@ -229,9 +232,18 @@ jobs:
         shell: bash
         run: |
           set +e +o pipefail
-          VERDICT=$(grep -aE '^    (FAILED|ok)' preflight.log 2>/dev/null | tail -1 | tr -d ' ' | head -c 20)
-          [ -n "$VERDICT" ] || VERDICT=no-output
-          STEP=$(sed -e 's/\x1b\[[0-9;]*m//g' preflight.log 2>/dev/null | grep -aE '==> ' | tail -1 | sed -e 's/[^a-zA-Z0-9]//g' | head -c 16)
+          # The script prints FIRST_FAILURE=<step> on stderr when it stops, so the
+          # name reports the CAUSE, not whichever step happened to run last.
+          # Reading the last "ok" line is what made an earlier run say
+          # "gobuild_ok" while the job was red.
+          FIRST=$(grep -aoE 'FIRST_FAILURE=.*' preflight.log 2>/dev/null | head -1 | cut -d= -f2-)
+          if [ -n "$FIRST" ]; then
+            VERDICT=FAILED
+            STEP=$(printf '%s' "$FIRST" | tr -cd 'a-zA-Z0-9' | head -c 16)
+          else
+            VERDICT=ok
+            STEP=$(sed -e 's/\x1b\[[0-9;]*m//g' preflight.log 2>/dev/null | grep -aE '==> ' | tail -1 | sed -e 's/[^a-zA-Z0-9]//g' | head -c 16)
+          fi
           [ -n "$STEP" ] || STEP=unknown
           echo "PREFLIGHT_VERDICT=${STEP}_${VERDICT}" >> "$GITHUB_ENV" || true
           echo "::notice title=preflight verdict::step=$STEP result=$VERDICT"
@@ -456,3 +468,52 @@ jobs:
             head -n 30 /tmp/debt.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ----------------------------------------------------------- the one gate ---
+  # A single job that answers "may this PR proceed?".
+  #
+  # Why it exists: with eight jobs and per-job conditions, "green" was ambiguous.
+  # A job that is skipped because its area did not change, a job cancelled by
+  # concurrency, and a job that actually passed all render differently — and any
+  # of them could be read as "fine". Branch protection now points at exactly one
+  # check name, and this job decides.
+  #
+  # The rule is fail-closed: anything other than success on a job that RAN is a
+  # failure. A skipped job is not a failure, but only because its condition says
+  # its work was unnecessary — never because it could not start.
+  result:
+    name: PR gate
+    if: always()
+    needs: [changes, lint, specs, test, gate, contract]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decide
+        run: |
+          set -u
+          fail=0
+          check() {
+            local job="$1" res="$2"
+            case "$res" in
+              success) printf '  %-10s %s\n' "$job" "success" ;;
+              skipped) printf '  %-10s %s\n' "$job" "skipped (not required for this change)" ;;
+              *)
+                printf '  %-10s %s\n' "$job" "FAILED ($res)"
+                echo "::error title=PR gate::$job did not pass ($res)"
+                fail=1
+                ;;
+            esac
+          }
+          echo "job        result"
+          echo "-----------------------------"
+          check changes  "${{ needs.changes.result }}"
+          check lint     "${{ needs.lint.result }}"
+          check specs    "${{ needs.specs.result }}"
+          check test     "${{ needs.test.result }}"
+          check gate     "${{ needs.gate.result }}"
+          check contract "${{ needs.contract.result }}"
+          echo ""
+          if [ "$fail" -ne 0 ]; then
+            echo "PR gate: BLOCKED"
+            exit 1
+          fi
+          echo "PR gate: PASSED"
