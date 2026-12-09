@@ -195,9 +195,12 @@ jobs:
       - name: gofmt + vet + build (scripts/preflight.sh)
         id: preflight
         run: |
-          OUT=$(./scripts/preflight.sh 2>&1); RC=$?
-          echo "$OUT"
-          printf '%s\n' "$OUT" > preflight.log
+          # tee writes the log AS the script runs, so the file exists even if the
+          # script dies. Capturing only at the end lost the output twice.
+          set +e
+          ./scripts/preflight.sh 2>&1 | tee preflight.log
+          RC=${PIPESTATUS[0]}
+          OUT=$(cat preflight.log)
           # The job log endpoint answers EOF in this repository, so the definitive
           # copy of the output is written to a file and uploaded below. Everything
           # else is a best-effort convenience.
@@ -216,7 +219,7 @@ jobs:
         with:
           name: preflight-log
           path: preflight.log
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 3
 
       - name: Lint only what this branch introduced
@@ -384,7 +387,7 @@ jobs:
           name: oss-contract-report
           path: oss-contract-report.txt
           retention-days: 30
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Stop the server
         if: always()
