@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: executing
 progress:
   total_phases: 3
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 3
-  completed_plans: 2
-  percent: 67
+  completed_plans: 3
+  percent: 100
 ---
 
 # Project State
@@ -25,15 +25,31 @@ montar, cachear e recuperar, não reimplementar.
 
 ## Current Position
 
-Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE and now proven end to end
+Phase: 3 of 3 in M2 (CI proves the OSS contract) — CLOSED
 Plan: 1 of 1 in current phase
-Status: o contrato HTTP do OSS está medido, versionado e verificado em CI; o CLI
-        descobre/cria o espaço sozinho; `list repository` tem caminho provado; e o
-        ciclo login → auth status → CRUD → restart passou num servidor OSS real
-Last activity: 2026-12-08 — `OSS End-to-End` verde (run 48219190057, commit dcb8ddc)
+Status: REQ-206 e REQ-207 provados no e2e; REQ-205 **bloqueado pelo servidor**,
+        não pendente no cliente (ver ROADMAP M2).
+Last activity: 2026-12-09 — `OSS End-to-End` verde (run 48229273635, commit 4943eed)
+        e `PR` verde (run 48229281473). Artifacts do e2e:
+        `build-ok`, `server-docker_harness_harness_latest`,
+        `req205-blocked-by-image`.
 
-Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente. O bloco de
-          autenticação OSS está fechado: login, status e identidade provados.
+Progress: [██████████] 100% — o M2 está completo em tudo o que este repositório
+          controla. REQ-205 fica aberto por dependência externa medida, com
+          condição de reabertura escrita: a primeira release de `harness/harness`
+          que contenha `43f0026`.
+
+### REQ-205 — por que não conta como pendência
+
+`POST /repos/{ref}/fork` existe no `main` de `harness/harness` (43f0026,
+2025-09-03) e em **nenhuma** tag de release (v2.28.0, v2.28.2, v2.28.3, v3.0.0,
+v3.3.0). `harness/harness:latest` sai de release, então nenhuma imagem publicada
+pode servir o endpoint. O bloqueio é do release do servidor.
+
+O que dependia deste repositório foi corrigido e está provado nos dois runs
+verdes: os dois comandos eram *incalculáveis* (validação de `--set` contra campos
+de resposta) e agora usam `body_fn` + `no_fields`; e o e2e distingue rota ausente
+de recurso ausente em vez de acusar o cliente (INVARIANTE 6).
 
 ## Performance Metrics
 
