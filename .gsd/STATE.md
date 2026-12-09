@@ -74,3 +74,5 @@
 - [x] `pkg/config/config.go`: campo `Flavor` (`cloud`|`oss`) — base do client para distinguir contratos.
 - [ ] **Próximo**: módulo core `server` (start/stop/status/logs) + `oss-e2e.yml` provando o ciclo via CLI.
 - [x] **Módulo `server` (C2) criado**: `modules/server/` + `pkg/spec/server.spec.yaml` — `execute server:start|stop`, `get server:status|logs`. Runtime Docker (harness/harness) ou binário gitness. Readiness real via `/api/v1/user` → 401 (200 é SPA, não API). Registrado em harnessapp.go, spec auto-embedado.
+- [x] **C2 PROVADO NO CI** (run 48193633600): CLI subiu `harness/harness`, provou `/api/v1` (401/405), coletou logs e derrubou — todos os steps verdes. Dois bugs corrigidos: `no_auth` nos comandos locais, readiness via `net/http` (200 = SPA, não API).
+- [ ] **Próximo**: roteamento OSS no client (`flavor: oss` → `/api/v1`, sem `accountIdentifier`).

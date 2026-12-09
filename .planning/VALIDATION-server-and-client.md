@@ -56,3 +56,30 @@ Ou seja: **C2 pode ser construído aqui e validado no CI**, não no sandbox.
 ## 6. Estado do que já foi iniciado
 
 `pkg/config/config.go` ganhou o campo `Flavor` (`cloud`|`oss`) — base para o client distinguir os dois contratos. **Não commitado ainda**; continua na próxima sessão junto com o módulo `server`.
+
+---
+
+## 7. C2 IMPLEMENTADO E PROVADO NO CI (2026-12-08)
+
+Workflow `.github/workflows/oss-e2e.yml` — run `48193633600`, **todos os steps verdes**:
+
+| Step | Resultado |
+|---|---|
+| Build CLI | ✅ |
+| `server:status` antes de subir | ✅ (nenhum runtime ativo) |
+| **`server:start` (via CLI)** | ✅ subiu `harness/harness` |
+| `server:status` depois | ✅ detecta container + API |
+| Contrato `/api/v1` | ✅ **401, 405, 405** — API real respondendo |
+| Comando Cloud contra OSS | ✅ (falhou como esperado — documenta o trabalho restante) |
+| `server:logs` | ✅ |
+| `server:stop` (via CLI) | ✅ |
+| `server:status` depois | ✅ reporta parado |
+
+**O CLI agora sobe, inspeciona e derruba o servidor Harness Open Source** — sem conta, sem Cloud, sem custo.
+
+### Dois bugs reais encontrados pelo caminho
+1. **`no_auth` ausente**: `server:start` falhava com `not logged in` — o gate de auth roda antes do handler, e comando local não deve exigir sessão. Corrigido com `no_auth: true` nos 4 comandos.
+2. **Readiness**: `curl` retornando 200 não prova API no ar — o OSS serve a SPA em qualquer path. Só `401`/`405` em `/api/v1/*` prova. Implementado com `net/http` (sem depender de curl no host).
+
+### O que falta (próxima fase)
+Rotear os comandos para o contrato OSS quando `flavor: oss` (`/code/api/v1/repos` → `/api/v1/repos`, e não enviar `accountIdentifier`). Base já posta: campo `Flavor` em `pkg/config`.
