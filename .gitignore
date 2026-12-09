@@ -26,3 +26,4 @@ dry-run-output/
 .cursor/
 devhome/
 .gsd-graph/
+node_modules/
