@@ -109,8 +109,14 @@ func TestDoRequest_APIErrorFields(t *testing.T) {
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("want *APIError, got %T: %v", err, err)
 	}
-	if err.Error() != "API error 500: boom" {
-		t.Errorf("Error() = %q, callers match on the %q prefix", err.Error(), "API error ")
+	// Callers match on the "API error <n>: <msg>" prefix; the request is appended
+	// so an ambiguous 404 can be diagnosed without reading a debug log.
+	wantPrefix := "API error 500: boom"
+	if !strings.HasPrefix(err.Error(), wantPrefix) {
+		t.Errorf("Error() = %q, want the prefix %q", err.Error(), wantPrefix)
+	}
+	if !strings.Contains(err.Error(), "GET ") || !strings.Contains(err.Error(), "/p") {
+		t.Errorf("Error() = %q, want the request method and URL", err.Error())
 	}
 	if apiErr.Method != "GET" || !strings.Contains(apiErr.URL, "/p") || string(apiErr.Body) != `{"message":"boom"}` {
 		t.Errorf("apiErr = %+v", apiErr)

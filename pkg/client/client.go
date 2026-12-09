@@ -120,7 +120,18 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("API error %d: %s", e.Status, e.Msg)
+	// The URL is part of the message, not just of the debug log.
+	//
+	// A 404 from an OSS server is ambiguous by nature: it can mean the object
+	// is missing, that the router does not know the path, or that the path was
+	// assembled differently than intended. Without the URL the user cannot tell
+	// which, and the debug log is not where someone looks first. This repository
+	// spent multiple sessions on exactly that ambiguity.
+	msg := fmt.Sprintf("API error %d: %s", e.Status, e.Msg)
+	if e.Method != "" && e.URL != "" {
+		msg += fmt.Sprintf(" (%s %s)", e.Method, e.URL)
+	}
+	return msg
 }
 
 func redactHeaders(h http.Header) http.Header {
