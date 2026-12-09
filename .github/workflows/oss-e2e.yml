@@ -84,7 +84,12 @@ jobs:
           # only interpretable once the runtime is known.
           RT=$(sed -nE 's/^Runtime: ([a-z]+) .*/\1/p' server-start.log | head -1)
           IMG=$(sed -nE 's/^Subindo ([^ ]+) .*/\1/p' server-start.log | head -1)
-          echo "OSS_RUNTIME=${RT:-unknown}|${IMG:-none}" >> "$GITHUB_ENV"
+          # Artifact names reject : / | * < > " \ ? and whitespace, and the image
+          # tag carries all the interesting punctuation. Sanitising loses the ":"
+          # in harness/harness:latest but keeps the tag recognisable.
+          RT_SLUG=$(printf '%s_%s' "${RT:-unknown}" "${IMG:-none}" \
+            | tr -c 'A-Za-z0-9._-' '_' | cut -c1-100)
+          echo "OSS_RUNTIME=${RT_SLUG}" >> "$GITHUB_ENV"
           echo "::notice title=runtime::${RT:-unknown} ${IMG:-}"
           exit $RC
 
@@ -286,18 +291,33 @@ jobs:
             fi
           }
 
-          run ./bin/harness create repository:fork e2e-repo \
-            --set identifier=e2e-fork --set parent_ref=default
-          run ./bin/harness list repository
+          # Distinguish "our CLI is broken" from "this image predates the
+          # endpoint". chi answers `404 page not found` when the ROUTE is absent
+          # and `404 Not Found` when the route exists and the repo does not. Only
+          # the second is a defect in this repository; the first is version skew
+          # and has to be reported with its remedy (INVARIANTE 6).
+          FORK_OUT=$(./bin/harness create repository:fork e2e-repo \
+            --set identifier=e2e-fork --set parent_ref=default 2>&1)
+          FORK_RC=$?
+          echo "$FORK_OUT" | head -n 3
+          if echo "$FORK_OUT" | grep -q "404 page not found"; then
+            echo "::error title=fork-absent-in-image::POST /repos/{ref}/fork is absent from this image (missing ROUTE, not missing resource). The route has been in harness/harness main since 2026-12-08; the image in use is older. REQ-205 cannot be proven against it."
+            echo "REQ205=blocked-by-image" >> "$GITHUB_ENV"
+            exit 1
+          fi
+          if [ $FORK_RC -ne 0 ]; then
+            echo "::error title=fork-call-failed::rc=$FORK_RC with the route present — this is a client defect, not a version skew"
+            exit 1
+          fi
           run ./bin/harness get repository e2e-fork
 
-          # The sha has to be the upstream branch head, so it is read rather than
-          # guessed: a wrong sha is a 400 from the server, not a CLI bug.
+          # fork-sync needs the upstream branch head; a guessed sha is a 400 from
+          # the server, which would be blamed on the CLI.
           SHA=$(./bin/harness get branch e2e-repo/main -o json 2>/dev/null \
             | python3 scripts/extract-branch-sha.py 2>/dev/null)
           echo "::notice title=upstream sha::${SHA:-<empty>}"
           if [ -z "$SHA" ]; then
-            echo "::error title=fork-sync::não foi possível ler o sha da branch main do upstream"
+            echo "::error title=fork-sync::could not read the upstream main sha"
             exit 1
           fi
 
