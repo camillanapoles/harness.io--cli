@@ -926,7 +926,16 @@ commands:
     endpoint:
       method: POST
       path: /code/api/v1/repos/{{ctx.id}}/fork
-      create_strategy: set-fields
+      # The body has exactly three keys — CreateForkInput in
+      # app/api/controller/repo/create_fork.go: {parent_ref, identifier,
+      # fork_branch} — and the fork noun carries none of them, because its fields
+      # describe the repo that comes back. Building the body from mutable noun
+      # fields is therefore impossible: `--set parent_ref=...` was rejected
+      # client-side with `unknown or read-only field "parent_ref"` before a
+      # request ever went out. A body_fn reads ctx.SetArgs instead and no_fields
+      # turns the field validation off, which is how `create pr` already works.
+      body_fn: create_fork_body
+      no_fields: true
       create_body_wrap: ""
       text_header: "\nForked {{ctx.id}} → {{it.identifier}}\n"
       text_footer: "{{url(it)}}\n"
@@ -945,11 +954,15 @@ commands:
     endpoint:
       method: POST
       path: /code/api/v1/repos/{{ctx.id}}/fork-sync
-      create_strategy: set-fields
+      # Same shape as fork: ForkSyncInput is {branch, branch_commit_sha,
+      # branch_upstream} and the fork_sync noun only describes the response
+      # (already_ancestor, new_commit_sha). The server defaults branch_upstream
+      # to branch, so an omitted flag is simply absent from the body.
+      body_fn: fork_sync_body
+      no_fields: true
       create_body_wrap: ""
-      text_header: "\nSynced fork branch {{flags.branch}} → {{it.new_commit_sha}}\n"
-
-  # ── pr ──────────────────────────────────────────────────────────────────────
+      text_header: "\nSynced fork branch {{ctx.setArgs.branch}} → {{it.new_commit_sha}}\n"
+      text_footer: "{{url(it)}}\n"
 
   - command: list pr:mine
     verb: list

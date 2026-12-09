@@ -9,6 +9,8 @@ const (
 	mergePRBodyFnID               = "merge_pr_body"
 	createPRCommentBodyFnID       = "create_pr_comment_body"
 	createPRBodyFnID              = "create_pr_body"
+	createForkBodyFnID            = "create_fork_body"
+	forkSyncBodyFnID              = "fork_sync_body"
 	resolvePrincipalIDFnID        = "resolve_principal_id"
 	prConversationTextFormatterID = "pr_conversation_text"
 )
@@ -17,6 +19,8 @@ func ModuleInit(reg registry.ModuleRegistrar) {
 	reg.RegisterBodyFn(mergePRBodyFnID, mergePRBodyFn)
 	reg.RegisterBodyFn(createPRCommentBodyFnID, createPRCommentBodyFn)
 	reg.RegisterBodyFn(createPRBodyFnID, createPRBodyFn)
+	reg.RegisterBodyFn(createForkBodyFnID, createForkBodyFn)
+	reg.RegisterBodyFn(forkSyncBodyFnID, forkSyncBodyFn)
 	reg.RegisterQueryParamsFn(listMinePRQueryParamsFnID, listMinePRQueryParamsFn)
 	reg.RegisterQueryParamsFn(reviewPendingPRQueryParamsFnID, reviewPendingPRQueryParamsFn)
 	reg.RegisterFetchFn(listMinePRFetchFnID, listMinePRFetchFn)
