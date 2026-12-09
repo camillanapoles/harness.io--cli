@@ -73,3 +73,4 @@
 - [x] Pedido decomposto em C1 (client, existe), C2 (server lifecycle, **falta**), C3 (embed, inviável/caro). **C2 é a peça certa** — orquestra o OSS oficial, dá alvo de teste grátis.
 - [x] `pkg/config/config.go`: campo `Flavor` (`cloud`|`oss`) — base do client para distinguir contratos.
 - [ ] **Próximo**: módulo core `server` (start/stop/status/logs) + `oss-e2e.yml` provando o ciclo via CLI.
+- [x] **Módulo `server` (C2) criado**: `modules/server/` + `pkg/spec/server.spec.yaml` — `execute server:start|stop`, `get server:status|logs`. Runtime Docker (harness/harness) ou binário gitness. Readiness real via `/api/v1/user` → 401 (200 é SPA, não API). Registrado em harnessapp.go, spec auto-embedado.

@@ -1,0 +1,135 @@
+spec_version: 1
+module_type: builtin
+module_desc: Local Harness Open Source server lifecycle (free, self-hosted)
+help_text: |
+  ## Server (server)
+
+  Runs the **Harness Open Source** server (`github.com/harness/harness`) on your
+  machine, so the CLI is usable without the paid Harness Cloud API.
+
+  The CLI itself is a client — 644 of its commands issue HTTP calls. This module
+  supplies the other half: a local server to call.
+
+  ### Why this exists
+
+  Harness Cloud's API is a paid, managed service. Harness Open Source is the same
+  platform, self-hosted and free. Use this module to run it locally, then point a
+  profile at it:
+
+      harness execute server:start
+      harness auth login --api-url http://localhost:3000 --api-token <token> --no-validate
+      harness list repository
+
+  ### Runtimes
+
+  Two ways to run the server, detected in this order:
+
+  - **Docker** (recommended): the official `harness/harness` image.
+  - **Binary**: an already-built `./gitness`, or `GITNESS_BIN=/path/to/gitness`.
+
+  The server is *not* embedded in this binary: it is a separate product with its
+  own release cycle.
+
+  ### API surface
+
+  Harness Open Source serves `/api/v1/*` only. It does **not** serve the Cloud
+  gateway prefixes (`/gateway/*`, `/ng/api/*`, `/code/api/v1/*`) — the frontend
+  answers those with HTML. Commands whose specs target Cloud paths will therefore
+  fail against an OSS server; `server:status` tells you which contract is live.
+
+  ### Nouns
+
+  {{nouns}}
+
+nouns:
+  - noun: server
+    short_desc: A local Harness Open Source server instance.
+    noun_aliases: [servers, oss]
+    fields:
+      - id: url
+        label: URL
+        expr: it.url
+      - id: port
+        expr: it.port
+      - id: runtime
+        expr: it.runtime
+      - id: flavor
+        expr: it.flavor
+
+commands:
+  - command: execute server:start
+    verb: execute
+    noun: server
+    noun_variant: start
+    no_id: true
+    short: "Start the Harness Open Source server locally: harness execute server:start [--port 3000] [--data <dir>]"
+    long: |
+      Starts the free, open-source Harness server on this machine.
+
+      Prefers Docker (official harness/harness image). Falls back to a local
+      gitness binary when Docker is unavailable — set GITNESS_BIN or build
+      ./gitness from github.com/harness/harness.
+
+      Waits until /api/v1/user answers 401 (the API is up and asking for auth),
+      which is the only reliable readiness signal: the server answers every
+      unknown path with the frontend HTML, so a plain 200 check lies.
+    handler_type: workflow
+    workflow_id: server_start
+    flags:
+      - name: port
+        description: Local port for the server (default 3000)
+        default: "3000"
+      - name: image
+        description: Docker image to run
+        default: harness/harness:latest
+      - name: data
+        description: Host directory to mount as /data (persists repos and config)
+      - name: env-file
+        description: Env file passed to a binary runtime (default .local.env)
+
+  - command: execute server:stop
+    verb: execute
+    noun: server
+    noun_variant: stop
+    no_id: true
+    short: "Stop the local Harness Open Source server: harness execute server:stop"
+    handler_type: workflow
+    workflow_id: server_stop
+    confirm_mode: prompt
+    flags:
+      - name: force
+        description: Stop without the confirmation prompt
+        is_bool: true
+
+  - command: get server:status
+    verb: get
+    noun: server
+    noun_variant: status
+    no_id: true
+    short: "Show whether a local Harness Open Source server is running: harness get server:status [--port 3000]"
+    long: |
+      Reports the detected runtime (docker or binary), the endpoint, the container
+      state, and which API contract the server actually answers.
+
+      A plain HTTP 200 does not mean the API is there: Harness OSS serves the
+      frontend for unknown paths. Only /api/v1/user answering 401 (or another
+      route answering 405) proves the API is live.
+    handler_type: workflow
+    workflow_id: server_status
+    flags:
+      - name: port
+        description: Port to probe (default 3000)
+        default: "3000"
+
+  - command: get server:logs
+    verb: get
+    noun: server
+    noun_variant: logs
+    no_id: true
+    short: "Tail the local server logs: harness get server:logs [--lines 100]"
+    handler_type: workflow
+    workflow_id: server_logs
+    flags:
+      - name: lines
+        description: Number of trailing log lines
+        default: "100"

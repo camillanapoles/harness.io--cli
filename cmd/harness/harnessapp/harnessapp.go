@@ -25,6 +25,7 @@ import (
 	"github.com/harness/cli/v3/modules/pipeline"
 	"github.com/harness/cli/v3/modules/platform"
 	"github.com/harness/cli/v3/modules/rt"
+	"github.com/harness/cli/v3/modules/server"
 	"github.com/harness/cli/v3/modules/vibeapps"
 	"github.com/harness/cli/v3/pkg/console"
 	"github.com/harness/cli/v3/pkg/hbase"
@@ -94,6 +95,7 @@ func Run(opts Options) {
 	fme.ModuleInit(reg.Module("fme"))
 	gitops.ModuleInit(reg.Module("gitops"))
 	pipeline.ModuleInit(reg.Module("pipeline"))
+	server.ModuleInit(reg.Module("server"))
 	platform.ModuleInit(reg.Module("platform"))
 	// har is an external module (external_binary: harness-har) — ModuleInit is not loaded here.
 	iacm.ModuleInit(reg.Module("iacm"))
