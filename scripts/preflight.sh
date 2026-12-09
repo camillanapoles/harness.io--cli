@@ -131,10 +131,15 @@ if [ "${NO_CACHE:-0}" = "1" ]; then
 fi
 
 # This repository has TWO Go modules: the CLI at the root and the har plugin
-# under modules/har, which PR CI builds too (go.sum and modules/har/go.sum are
-# both cache inputs). `./...` from the root silently ignores the nested module,
-# so vet and build visit each one explicitly.
-MODULES="./ modules/har"
+# under modules/har. `./...` from the root silently ignores the nested module, so
+# it is easy to believe a tree is clean when only half of it was checked.
+#
+# modules/har is also the half that golangci-lint does NOT see (it runs at the
+# root), which is exactly why it is checked here. The root module is covered by
+# golangci-lint in CI and by `go build ./cmd/harness` locally; re-checking it
+# here was duplicate work that could disagree with the tool that owns the verdict.
+MODULES="modules/har"
+[ "${CHECK_ROOT:-0}" = "1" ] && MODULES="./ $MODULES"
 
 # 2. vet. Catches the shape of the error CI reported as "imported and not used"
 #    (the build break) plus printf and struct-tag mistakes.
