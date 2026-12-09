@@ -25,15 +25,17 @@ montar, cachear e recuperar, não reimplementar.
 
 ## Current Position
 
-Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE and now proven end to end
-Plan: 1 of 1 in current phase
-Status: o contrato HTTP do OSS está medido, versionado e verificado em CI; o CLI
-        descobre/cria o espaço sozinho; `list repository` tem caminho provado; e o
-        ciclo login → auth status → CRUD → restart passou num servidor OSS real
-Last activity: 2026-12-08 — `OSS End-to-End` verde (run 48219190057, commit dcb8ddc)
+Phase: 3 of 3 in M2 (End-to-end proof) — PENDING
+Plan: ainda não criado/validado para a fase 3
+Status: contrato OSS medido e versionado; autenticação, descoberta/criação do
+        espaço, `list repository` e ciclo login → status → CRUD → restart têm
+        evidência na execução registrada abaixo. A prova final automatizada de
+        CRUD + PR sem credenciais Cloud (REQ-206/207) permanece pendente.
+Last activity: 2026-12-09 — auditoria de continuidade; instalação local GSD Core +
+                Ponytail verificada; sem execução de Go/Docker neste sandbox
 
-Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente. O bloco de
-          autenticação OSS está fechado: login, status e identidade provados.
+Progress: [███████░░░] 67% — duas das três fases do M2 estão concluídas; a fase 3
+          exige plano validado e decisão explícita sobre política de espaço OSS.
 
 ## Performance Metrics
 
@@ -72,9 +74,10 @@ Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue 
 
 ## Session Continuity
 
-Last session: 2026-12-08
-Stopped at: Milestone 1 completo (4 relatórios de gaps + workflow gsd.yml); backlog G1-G9 registrado
-Resume file: `.planning/phases/01-infra-alignment/01-CONTEXT.md`
+Last session: 2026-12-09
+Current branch: `arena/babe8cd9-harness-io-cli` (base `b5f64e4f29c8a359d98a0d7638d3b5b3dc4cd737`)
+Stopped at: início da fase 3 do M2; decidir política de espaço OSS, então criar/validar plano e provar REQ-206/207.
+Resume files: `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phases/04-oss-modules/04-DIVERGENCES.md`
 
 ## Entrega (2026-12-08)
 
@@ -84,3 +87,11 @@ Resume file: `.planning/phases/01-infra-alignment/01-CONTEXT.md`
 - PR #4 (observer summary+artifact): mergeado `cb82abf`
 - Observer validado: run success, artifact 90d, alerta = run vermelho
 - `main` protegido + issues desabilitadas → observer não usa issue/commit
+
+## Auditoria de continuidade (2026-12-09)
+
+- GSD Core `@opengsd/gsd-core@1.24.0` instalado localmente via `scripts/gsd-install.sh`; Ponytail 5.3.3 sincronizado como 6 skills em `.claude/skills/`. `.claude/` permanece ignorado/não versionado.
+- `scripts/gsd-verify.sh`: PASS; GSD Core runtime, Ponytail canônico/ativo e interoperabilidade verificados.
+- `scripts/gsd-graph-sync.sh` e `gsd-graph repair`: executados; grafo com 840 nós, 81 triplas, 55 fontes; `stale=false`, `projection_stale=false`. 45 itens de revisão permanecem pendentes (não aceitos automaticamente); grafo é artefato regenerável e gitignored.
+- Instalação funcionou em Node 22.22.3 com aviso `EBADENGINE` (Core requer Node ≥24). Go/Docker indisponíveis; nenhuma validação de build ou E2E foi alegada nesta sessão.
+- Revisão da continuidade: M1 concluído, M2 fases 1–2 concluídas, M2 fase 3 pendente. Não executar autonomia até decisão de espaço OSS e plano aprovado.
