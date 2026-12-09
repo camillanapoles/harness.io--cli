@@ -37,7 +37,17 @@ jobs:
         run: ./bin/harness get server:status || true
 
       - name: Start OSS via the CLI
-        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
+        run: |
+          set -o pipefail
+          ./bin/harness execute server:start --port 3000 --data /tmp/oss-data 2>&1 | tee start.log
+          # publica o erro real como annotation (logs do GH estão com EOF)
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            MSG=$(tail -n 12 start.log | tr '\n' ' ' | head -c 900)
+            echo "::error title=server:start falhou::$MSG"
+            docker ps -a 2>&1 | head -n 5
+            docker logs harness-oss 2>&1 | tail -n 20
+            exit 1
+          fi
 
       - name: server:status after start
         run: ./bin/harness get server:status
