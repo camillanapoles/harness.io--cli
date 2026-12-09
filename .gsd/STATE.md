@@ -91,3 +91,9 @@ Fluxo GSD Core seguido: `spec-phase` → `plan-phase` → `execute-phase` → `v
   - Bug do linter (ST1005) capturado pela verificação e corrigido
 - [ ] **Fase 2 (OSS-capable modules)**: `code` operando contra `/api/v1` — próxima
 - [ ] **Fase 3 (E2E proof)**: CI com `create repository`/`list repository` reais contra OSS
+- [x] **Fase 2 do M2 (OSS-capable modules) COMPLETA com divergências medidas**:
+  - `auth login --flavor oss` (token opaco, sem account, http local) → `auth status` rc=0
+  - `SetAuthHeader` com Bearer e sem `Harness-Account` em oss
+  - `04-DIVERGENCES.md`: OSS exige `parent_ref` (espaço) — decisão pendente do usuário
+  - 5 erros reais capturados pelo e2e e corrigidos (escopo flavor, http, path relativo, etc.)
+- [ ] **Fase 3 do M2 (E2E proof)**: depende da decisão de espaço (--space | profile | autodiscover)

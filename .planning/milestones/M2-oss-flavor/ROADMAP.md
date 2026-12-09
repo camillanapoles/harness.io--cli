@@ -15,7 +15,7 @@ O C2 (`modules/server`) já dá ao CLI a capacidade de subir/inpecionar/derrubar
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 1: OSS client adapter** - `flavor: oss` reescreve path/query/headers no client
-- [ ] **Phase 2: OSS-capable modules** - `code` e `server` com specs que servem nos dois flavors
+- [x] **Phase 2: OSS-capable modules** - `code` e `server` com specs que servem nos dois flavors
 - [ ] **Phase 3: End-to-end proof** - CI sobe OSS e `harness list repository` funciona de verdade
 
 ## Phase Details

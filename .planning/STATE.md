@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: executing
 progress:
   total_phases: 3
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 3
-  completed_plans: 1
-  percent: 33
+  completed_plans: 2
+  percent: 67
 ---
 
 # Project State
@@ -20,12 +20,12 @@ See: `.planning/PROJECT.md` (updated 2026-12-08)
 
 ## Current Position
 
-Phase: 1 of 3 in M2 (OSS client adapter) — COMPLETE
+Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE with documented divergences
 Plan: 1 of 1 in current phase
-Status: Fase 1 entregue e verificada; Fase 2 (OSS-capable modules) pronta
-Last activity: 2026-12-08 — Adapter Cloud→OSS no client (flavor: oss), 20 testes, CI 4/4 verde
+Status: CLI autentica e conversa com o OSS real; falta decisão de espaço (fase 3)
+Last activity: 2026-12-08 — login OSS, token opaco, http local, e2e com 7 comandos medidos
 
-Progress: [███░░░░░░░] 33%
+Progress: [███████░░░] 67%
 
 ## Performance Metrics
 
