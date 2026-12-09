@@ -437,6 +437,10 @@ func (c *Client) resolveOSSSpace() string {
 		if picked.Identifier != "" {
 			space = picked.Identifier
 			hlog.Debug("oss space discovered", "space", space, "reason", picked.Reason)
+		} else if auth.ShouldBootstrapSpace(body) {
+			// A fresh OSS user owns no space at all (measured: memberships = []).
+			// Creating one is the recovery step that makes the CLI usable.
+			space = c.bootstrapOSSSpace()
 		} else {
 			hlog.Debug("oss space discovery inconclusive", "reason", picked.Reason)
 		}
@@ -446,6 +450,61 @@ func (c *Client) resolveOSSSpace() string {
 	}
 	c.spaceCache = space
 	return space
+}
+
+// bootstrapOSSSpace creates the default space for a principal that owns none.
+// Returns the space identifier on success, or "" so the caller falls back.
+func (c *Client) bootstrapOSSSpace() string {
+	body := auth.OSSSpaceCreateBody(auth.DefaultOSSSpace, auth.OSSSpaceBootstrapDescription)
+	status, respBody, err := c.ossPost("/api/v1/spaces", body)
+	if err != nil {
+		hlog.Debug("oss space bootstrap failed", "error", err)
+		return ""
+	}
+	switch auth.ClassifyOSSSpaceCreate(status) {
+	case auth.OSSSpaceCreated:
+		hlog.Debug("oss default space created", "space", auth.DefaultOSSSpace)
+		return auth.DefaultOSSSpace
+	case auth.OSSSpaceAlreadyExists:
+		// Someone else created it between our GET and our POST.
+		hlog.Debug("oss default space already existed", "space", auth.DefaultOSSSpace)
+		return auth.DefaultOSSSpace
+	default:
+		hlog.Debug("oss space bootstrap rejected",
+			"status", status, "error", auth.OSSSpaceBootstrapError(status, respBody))
+		return ""
+	}
+}
+
+// ossPost issues a JSON POST that bypasses buildRequest's URL translation, so
+// discovery/bootstrap cannot recurse into the logic that calls it.
+func (c *Client) ossPost(path string, body any) (int, string, error) {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, path))
+	if err != nil {
+		return 0, "", err
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return 0, "", err
+	}
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	auth.SetAuthHeader(req, c.resolved)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(raw), nil
 }
 
 // fetchOSSMemberships GETs /api/v1/user/memberships once, bypassing buildRequest so

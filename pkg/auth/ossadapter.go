@@ -115,7 +115,17 @@ func toOSSPath(cloudPath, space string) OSSPathResult {
 		mapped := ossAPIRoot + strings.TrimPrefix(p, ossRewritePrefix)
 		// OSS scopes repository listing to a space; Cloud lists per org/project.
 		if space != "" && mapped == ossAPIRoot+"/repos" {
-			mapped = ossAPIRoot + "/spaces/" + space + "/repos"
+			return OSSPathResult{Path: ossAPIRoot + "/spaces/" + space + "/repos", Supported: true}
+		}
+		// OSS addresses a repository as "{space}/{repo}" — a single path segment,
+		// percent-encoded. Cloud calls the same object "/repos/{repo}". Measured
+		// against harness/harness in Docker: /repos/{space}/{repo} answers
+		// "404 page not found" (router miss), while /repos/{space}%2F{repo}
+		// answers 200. So a repo-scoped request needs the repo id qualified.
+		if space != "" {
+			if qualified, ok := qualifyOSSRepoPath(mapped, space); ok {
+				return OSSPathResult{Path: qualified, Supported: true}
+			}
 		}
 		return OSSPathResult{Path: mapped, Supported: true}
 	}
@@ -151,4 +161,50 @@ func OSSUnsupportedError(method, path, reason string) error {
 		"the active profile uses flavor: oss and Harness Open Source serves only /api/v1/*; "+
 			"run 'harness get server:status' to confirm the server contract, "+
 			"or switch to a Cloud profile with 'harness auth login --profile <cloud-profile>'")
+}
+
+// qualifyOSSRepoPath rewrites /api/v1/repos/{id}[/subresource] into the OSS
+// repository address /api/v1/repos/{space}%2F{id}[/subresource].
+//
+// Measured against harness/harness in Docker:
+//
+//	GET /api/v1/repos/default%2Fdemo            → 200
+//	GET /api/v1/repos/default%2Fdemo/branches   → 200 []
+//	GET /api/v1/repos/default/demo              → 404 page not found
+//
+// The server declares {repo_ref} as a single path segment (app/api/openapi/repo.go),
+// so the space and the repo are joined by a percent-encoded slash rather than a
+// real one. The trailing "+" form (/repos/{space}/{repo}/+) also answers 200 but
+// is longer and not what the OpenAPI contract declares, so it is not used.
+//
+// It returns ok=false when the path is not repo-scoped, so listing and creating —
+// which legitimately own /repos itself — are left alone.
+func qualifyOSSRepoPath(mapped, space string) (string, bool) {
+	prefix := ossAPIRoot + "/repos/"
+	if !strings.HasPrefix(mapped, prefix) {
+		return "", false
+	}
+	rest := strings.TrimPrefix(mapped, prefix)
+	if rest == "" || rest == "+" || rest == "%2B" {
+		return "", false
+	}
+
+	// Split the repo id from the sub-resource. In the Cloud contract the id is a
+	// single segment; anything after it is a sub-resource path.
+	id := rest
+	sub := ""
+	if i := strings.Index(rest, "/"); i >= 0 {
+		id, sub = rest[:i], rest[i:]
+	}
+	// The "/+" separator may follow the id directly.
+	sub = strings.TrimPrefix(sub, "/+")
+	if id == "" {
+		return "", false
+	}
+	// Already qualified by the caller: do not qualify twice.
+	if strings.Contains(id, "%2F") || strings.Contains(id, "%2f") {
+		return "", false
+	}
+
+	return ossAPIRoot + "/repos/" + space + "%2F" + id + sub, true
 }

@@ -156,3 +156,40 @@ func TestToOSSPathInSpace(t *testing.T) {
 		t.Fatalf("pullreq list = %q", got.Path)
 	}
 }
+
+// Measured against harness/harness in Docker: OSS addresses a repository by a
+// single percent-encoded "space/repo" segment (app/api/openapi/repo.go declares
+// {repo_ref} as one path segment). /repos/{space}/{repo} answers
+// "404 page not found" (router miss); /repos/{space}%2F{repo} answers 200.
+func TestToOSSPathInSpace_QualifiesRepoID(t *testing.T) {
+	cases := map[string]string{
+		"/code/api/v1/repos/demo":                   "/api/v1/repos/default%2Fdemo",
+		"/code/api/v1/repos/demo/branches":          "/api/v1/repos/default%2Fdemo/branches",
+		"/code/api/v1/repos/demo/+":                 "/api/v1/repos/default%2Fdemo",
+		"/code/api/v1/repos/demo/+/pullreq/4":       "/api/v1/repos/default%2Fdemo/pullreq/4",
+		"/code/api/v1/repos/demo/commits":           "/api/v1/repos/default%2Fdemo/commits",
+		"/code/api/v1/repos/demo/content/README.md": "/api/v1/repos/default%2Fdemo/content/README.md",
+	}
+	for in, want := range cases {
+		if got := ToOSSPathInSpace(in, "default"); got.Path != want {
+			t.Fatalf("%s: got %q, want %q", in, got.Path, want)
+		}
+	}
+}
+
+func TestToOSSPathInSpace_DoesNotQualifyCollectionOps(t *testing.T) {
+	// Listing owns /spaces/{space}/repos; creating owns /repos itself.
+	if got := ToOSSPathInSpace("/code/api/v1/repos", "default"); got.Path != "/api/v1/spaces/default/repos" {
+		t.Fatalf("list: got %q", got.Path)
+	}
+	if got := ToOSSPathInSpace("/code/api/v1/repos", ""); got.Path != "/api/v1/repos" {
+		t.Fatalf("create without space: got %q", got.Path)
+	}
+}
+
+func TestToOSSPathInSpace_LeavesAlreadyQualifiedIDsAlone(t *testing.T) {
+	in := "/code/api/v1/repos/default%2Fdemo/branches"
+	if got := ToOSSPathInSpace(in, "default"); got.Path != in {
+		t.Fatalf("already qualified: got %q", got.Path)
+	}
+}
