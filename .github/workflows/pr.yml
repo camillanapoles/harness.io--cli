@@ -218,15 +218,24 @@ jobs:
       # one thing that does come back through the API is the artifact NAME and
       # its size — so the preflight verdict is encoded in the name itself. That
       # is crude, and it is the only channel that has worked.
+      # Reporting must never be what breaks the build. Every command here is
+      # guarded and the step cannot fail: the previous version did, because a
+      # grep that matched nothing returned 1 under `bash -e` — so a passing
+      # preflight was reported as a red job by the code that was supposed to
+      # describe it.
       - name: Publish preflight verdict as the artifact name
         if: always()
+        continue-on-error: true
+        shell: bash
         run: |
-          VERDICT=$(grep -E '^    FAILED|^    ok ' preflight.log 2>/dev/null | tail -1 | tr -d ' ' | head -c 20)
+          set +e +o pipefail
+          VERDICT=$(grep -aE '^    (FAILED|ok)' preflight.log 2>/dev/null | tail -1 | tr -d ' ' | head -c 20)
           [ -n "$VERDICT" ] || VERDICT=no-output
-          STEP=$(grep -E '^==> ' preflight.log 2>/dev/null | tail -1 | tr -d '=>\[*m' | tr -cd 'a-zA-Z0-9' | head -c 16)
+          STEP=$(sed -e 's/\x1b\[[0-9;]*m//g' preflight.log 2>/dev/null | grep -aE '==> ' | tail -1 | sed -e 's/[^a-zA-Z0-9]//g' | head -c 16)
           [ -n "$STEP" ] || STEP=unknown
-          echo "PREFLIGHT_VERDICT=${STEP}_${VERDICT}" >> "$GITHUB_ENV"
+          echo "PREFLIGHT_VERDICT=${STEP}_${VERDICT}" >> "$GITHUB_ENV" || true
           echo "::notice title=preflight verdict::step=$STEP result=$VERDICT"
+          exit 0
 
       - name: Upload preflight output
         if: always()
