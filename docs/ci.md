@@ -87,27 +87,38 @@ Run `48208683728`, quatro jobs em paralelo:
 
 Antes: um job `Build, test, specs` de **68 s** (21 s de testes), tudo em série.
 
-Depois, quatro jobs com paralelismo real:
+Depois: cinco jobs independentes, todos a partir do mesmo `detect`.
 
 ```
-setup (build + publica binários)
-  ├─ lint   ┐
-  ├─ test   ├─ em paralelo, nenhum espera o outro
-  └─ specs  ┘ (specs depende de setup pelos binários)
+detect (5s)
+  ├─ setup     build + publica binários
+  ├─ lint      golangci-lint
+  ├─ test      go test ./... -race
+  ├─ specs     task check:specs
+  ├─ gate      GSD + Ponytail
+  └─ contract  contrato OSS
 ```
 
-| Job | Duração | Depende de |
+### O que a medição mostrou (e o que quase deu errado)
+
+Primeira versão: `specs` dependia do artefato de binários do `setup`. Medido
+em 7 jobs: **makespan 117 s — pior que os 84 s do job único**.
+
+| Job | Começou | Terminou |
 |---|---|---|
-| Detect changed areas | 14 s | — |
-| Setup (toolchain + `task build`) | ~35 s | detect |
-| Lint | ~15 s | detect |
-| Unit tests | ~21 s | detect |
-| Specs | ~10 s | setup (binários) |
-| GSD + Ponytail gate | 20 s | detect |
-| OSS contract | 10 s | detect |
+| Setup | +8 s | +68 s |
+| Specs | **+71 s** | +117 s |
 
-O caminho crítico deixa de ser 68 s em série e passa a ser
-`setup (~35 s) → specs (~10 s)`, com lint e test correndo ao lado.
+O motivo: `upload-artifact` mais `download-artifact` custam ~25 s, e serializar
+`specs` atrás de `setup` somou espera em vez de removê-la. O artefato
+economicava um `task build` (~20 s) e custava mais que isso.
+
+**Regra que ficou:** artefato entre jobs é para inspeção humana e para o que
+não pode ser reconstruído, nunca para transporte de binário que o consumidor
+pode recompilar mais barato do que baixar.
+
+`specs` passou a compilar por conta própria e o caminho crítico virou o mais
+longo entre jobs independentes, não a soma de dois.
 
 **Limite honesto:** em chave de cache **fria** o `GOCACHE` não ajuda; ele paga
 da segunda execução com as mesmas fontes. É por isso que a chave é por conteúdo
