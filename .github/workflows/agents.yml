@@ -54,7 +54,7 @@ jobs:
             echo "$OUT" | grep -E 'naming_test|FAIL' | head -n 15 | while read -r line; do
               echo "::error title=Foundation::$line"
             done
-            echo "::error::a fundação quebrou: o repositório voltou a tratar gitness como servidor"
+            echo "::error::a fundação quebrou: o repositório voltou a tratar o nome antigo como servidor"
             exit 1
           fi
           echo "::notice title=Foundation::naming invariant holds (server is harness/harness, client is this repo)"

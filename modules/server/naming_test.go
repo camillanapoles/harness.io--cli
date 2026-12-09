@@ -27,6 +27,17 @@ var allowedGitnessMentions = []string{
 	"GITNESS_BIN",
 }
 
+// rejectionMarkers mark a line as EXPLAINING the distinction rather than using
+// the old name as if it were the server. A guard that forbids the word outright
+// would also forbid the sentence that tells people not to use it, and the
+// correction would be impossible to document.
+var rejectionMarkers = []string{
+	"not the name", "não é o nome", "never", "nunca",
+	"redirect", "redireciona", "merely", "apenas",
+	"module path", "históric", "historical",
+	"harness/harness", // a line naming both is drawing the distinction
+}
+
 // scannedExtensions are the files a user reads or runs. Markdown under
 // .planning/ is excluded because it records history, and the guard would
 // otherwise forbid recording that the confusion happened.
@@ -69,7 +80,7 @@ func TestNaming_ServerIsHarnessNotGitness(t *testing.T) {
 			if !strings.Contains(strings.ToLower(line), "gitness") {
 				continue
 			}
-			if containsAny(line, allowedGitnessMentions) {
+			if !isNamingViolation(line) {
 				continue
 			}
 			t.Errorf("%s:%d mentions gitness as if it were the server.\n"+
@@ -95,4 +106,37 @@ func containsAny(s string, subs []string) bool {
 		}
 	}
 	return false
+}
+
+// A guard that only ever passes is decoration. This asserts the rule still
+// rejects a line that presents the old name as the server, and still accepts a
+// line that draws the distinction — so the guard cannot rot into a no-op.
+func TestNaming_GuardStillDiscriminates(t *testing.T) {
+	violation := `Clone gitness and run the server from it.`
+	if isNamingViolation(violation) != true {
+		t.Fatalf("guard accepted a violation: %q", violation)
+	}
+
+	explanation := `github.com/harness/gitness merely redirects to harness/harness.`
+	if isNamingViolation(explanation) {
+		t.Fatalf("guard rejected an explanation: %q", explanation)
+	}
+
+	allowedPath := `build it with: go build -o harness-server ./cmd/gitness`
+	if isNamingViolation(allowedPath) {
+		t.Fatalf("guard rejected the in-server path: %q", allowedPath)
+	}
+}
+
+// isNamingViolation reports whether one line presents the old name as the
+// server. Shared by the walk and by the self-test above, so the rule that is
+// asserted and the rule that is applied cannot diverge.
+func isNamingViolation(line string) bool {
+	if !strings.Contains(strings.ToLower(line), "gitness") {
+		return false
+	}
+	if containsAny(line, allowedGitnessMentions) {
+		return false
+	}
+	return !containsAny(line, rejectionMarkers)
 }
