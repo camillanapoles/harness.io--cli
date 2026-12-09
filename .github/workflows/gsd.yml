@@ -27,6 +27,15 @@ jobs:
       - name: Verify gate (both present + interoperable)
         run: ./scripts/gsd-verify.sh
 
+      - name: Validate workflow YAML
+        run: |
+          npm install js-yaml --no-save --silent
+          for f in .github/workflows/*.yml; do
+            node -e "require('js-yaml').load(require('fs').readFileSync('$f','utf8'))" \
+              || { echo "::error title=YAML inválido::$f"; exit 1; }
+            echo "ok $f"
+          done
+
       - name: Graph freshness (sync + status)
         run: |
           ./scripts/gsd-graph-sync.sh
