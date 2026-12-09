@@ -278,7 +278,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 		completionFn := r.flagCompletionFns[f.CompletionFn]
 		if completionFn == nil {
 			if cs.External {
-			_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+				_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 					return execPluginCompletion(r, cs.Module)
 				})
 			}
