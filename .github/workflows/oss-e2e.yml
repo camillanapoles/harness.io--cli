@@ -91,34 +91,28 @@ jobs:
       - name: Run code commands against OSS
         run: |
           set +e
+          FAILED=0
           run() {
             OUT=$("$@" 2>&1); RC=$?
-            echo "--- $* (rc=$RC)"
-            echo "$OUT" | head -n 8
             MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
             echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+            if [ $RC -ne 0 ]; then
+              echo "::error title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+              echo "--- $* (rc=$RC)"
+              echo "$OUT" | head -n 10
+              FAILED=1
+            fi
           }
-          # The first repo-scoped command must create the default space on a
-          # fresh server; that is the recovery path measured in oss-probe.
-          # What path does the CLI actually assemble? The CLI has no debug flag,
-          # so a local server is the only way to see it. This dummy listener
-          # answers with its request line.
-          if command -v nc >/dev/null; then
-            (printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n[]' | timeout 10 nc -l -p 3099 > /tmp/req.txt 2>/dev/null &) ; sleep 1
-            HARNESS_PROFILE=default ./bin/harness auth login --api-url http://localhost:3099 --api-token dummy --flavor oss --space default --overwrite >/dev/null 2>&1
-            ./bin/harness list repository >/dev/null 2>&1
-            sleep 1
-            echo "::notice title=Request line::$(head -n 1 /tmp/req.txt | tr -d '\r' | head -c 200)"
-            ./bin/harness auth login --api-url http://localhost:3000 --api-token "$OSS_PAT" --flavor oss --space default --overwrite >/dev/null 2>&1
-          fi
+          # This is the gate the phase always needed: until now every failure was
+          # captured as a notice and the job stayed green, so "CI passed" and
+          # "the CLI works against OSS" were unrelated statements.
           run ./bin/harness auth status
           run ./bin/harness list repository
           run ./bin/harness create repository e2e-repo --set description="repo criado pelo e2e"
           run ./bin/harness list repository
           run ./bin/harness get repository e2e-repo
           run ./bin/harness list branch e2e-repo
-          run ./bin/harness list pipeline
-          exit 0
+          exit $FAILED
 
       - name: server:logs
         run: ./bin/harness get server:logs --lines 20

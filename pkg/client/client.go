@@ -424,11 +424,30 @@ func decodeMultiParam(v string) ([]string, bool) {
 // a server that predates the memberships endpoint still gets a real request, whose
 // error message will be more informative than a CLI-side refusal.
 func (c *Client) resolveOSSSpace() string {
-	if s := strings.TrimSpace(c.resolved.Space); s != "" {
-		return s
-	}
 	if c.spaceCache != "" {
 		return c.spaceCache
+	}
+
+	// A configured space is authoritative for WHICH space to use, not for
+	// whether it exists. Measured: with a space that was never created, listing
+	// answers 404 {"message":"Not Found"} and creating answers 405 — errors that
+	// look like permission problems and are not. The CLI therefore verifies the
+	// space once and recovers it, so a profile written before the space existed
+	// (or a data directory wiped between runs) does not require manual repair.
+	if s := strings.TrimSpace(c.resolved.Space); s != "" {
+		if c.ossSpaceExists(s) {
+			c.spaceCache = s
+			return s
+		}
+		hlog.Debug("oss configured space missing; creating it", "space", s)
+		if created := c.bootstrapOSSSpaceNamed(s); created != "" {
+			c.spaceCache = created
+			return created
+		}
+		// Recovery failed: still try with the configured value so the server's
+		// own error reaches the user instead of a CLI-side guess.
+		c.spaceCache = s
+		return s
 	}
 
 	space := ""
@@ -455,7 +474,12 @@ func (c *Client) resolveOSSSpace() string {
 // bootstrapOSSSpace creates the default space for a principal that owns none.
 // Returns the space identifier on success, or "" so the caller falls back.
 func (c *Client) bootstrapOSSSpace() string {
-	body := auth.OSSSpaceCreateBody(auth.DefaultOSSSpace, auth.OSSSpaceBootstrapDescription)
+	return c.bootstrapOSSSpaceNamed(auth.DefaultOSSSpace)
+}
+
+// bootstrapOSSSpaceNamed creates one named space, if the server allows it.
+func (c *Client) bootstrapOSSSpaceNamed(space string) string {
+	body := auth.OSSSpaceCreateBody(space, auth.OSSSpaceBootstrapDescription)
 	status, respBody, err := c.ossPost("/api/v1/spaces", body)
 	if err != nil {
 		hlog.Debug("oss space bootstrap failed", "error", err)
@@ -463,17 +487,39 @@ func (c *Client) bootstrapOSSSpace() string {
 	}
 	switch auth.ClassifyOSSSpaceCreate(status) {
 	case auth.OSSSpaceCreated:
-		hlog.Debug("oss default space created", "space", auth.DefaultOSSSpace)
-		return auth.DefaultOSSSpace
+		hlog.Debug("oss space created", "space", space)
+		return space
 	case auth.OSSSpaceAlreadyExists:
 		// Someone else created it between our GET and our POST.
-		hlog.Debug("oss default space already existed", "space", auth.DefaultOSSSpace)
-		return auth.DefaultOSSSpace
+		hlog.Debug("oss space already existed", "space", space)
+		return space
 	default:
 		hlog.Debug("oss space bootstrap rejected",
 			"status", status, "error", auth.OSSSpaceBootstrapError(status, respBody))
 		return ""
 	}
+}
+
+// ossSpaceExists reports whether the server serves GET /api/v1/spaces/{space}.
+func (c *Client) ossSpaceExists(space string) bool {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, "/api/v1/spaces/"+space))
+	if err != nil {
+		return true // do not let a parse bug trigger writes
+	}
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return true
+	}
+	req.Header.Set("Accept", "application/json")
+	c.resolved.SetAuthHeader(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return true // a network failure is not a signal to create spaces
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// Only an explicit 404 proves absence. 401/403/405 mean "exists but this
+	// request is not allowed", which must not authorize a write.
+	return resp.StatusCode != http.StatusNotFound
 }
 
 // ossPost issues a JSON POST that bypasses buildRequest's URL translation, so
