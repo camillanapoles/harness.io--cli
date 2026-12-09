@@ -1,0 +1,93 @@
+name: OSS Contract Probe
+
+# Sonda descartável: sobe o harness/harness oficial em Docker e descobre
+# empiricamente o contrato real da API (qual é o space do usuário, qual o path
+# de listagem de repos). Roda em paralelo ao e2e, não depende do build do CLI.
+#
+# Saída: annotations ::notice com o JSON de cada resposta. Serve para corrigir o
+# adapter flavor:oss com dados medidos, não com suposição.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/oss-probe.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Discover the real OSS API contract
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start harness/harness
+        run: |
+          docker run -d --name oss -p 3000:3000 harness/harness:latest
+          for i in $(seq 1 60); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            if [ "$C" = "401" ] || [ "$C" = "405" ]; then echo "API pronta (HTTP $C) após ${i}s"; break; fi
+            sleep 1
+          done
+          docker logs oss --tail 15 || true
+
+      - name: Register user and create PAT
+        id: auth
+        run: |
+          set +e
+          REG=$(curl -s -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"e2e","email":"e2e@example.com","display_name":"E2E","password":"Harn3ss!e2e"}')
+          echo "REG=$REG"
+          TOK=$(echo "$REG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          if [ -z "$TOK" ]; then
+            LOG=$(curl -s -X POST http://localhost:3000/api/v1/login \
+              -H 'Content-Type: application/json' -d '{"login_identifier":"e2e","password":"Harn3ss!e2e"}')
+            echo "LOGIN=$LOG"
+            TOK=$(echo "$LOG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          fi
+          echo "access_token_len=${#TOK}"
+          PAT_RESP=$(curl -s -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+            -d '{"identifier":"e2e-pat"}')
+          echo "PAT_RESP=$PAT_RESP"
+          PAT=$(echo "$PAT_RESP" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          echo "::add-mask::$PAT"
+          echo "pat_len=${#PAT}"
+          echo "PAT=$PAT" >> "$GITHUB_ENV"
+
+      - name: Probe contract
+        run: |
+          A() { curl -s -o /tmp/b -w '%{http_code}' -H "Authorization: Bearer $PAT" "http://localhost:3000$1"; echo " $1"; head -c 300 /tmp/b; echo; }
+          echo "===== GET /api/v1/user ====="; A /api/v1/user
+          echo "===== GET /api/v1/user/memberships ====="; A /api/v1/user/memberships
+          echo "===== GET /api/v1/spaces ====="; A /api/v1/spaces
+          echo "===== GET /api/v1/spaces/default ====="; A /api/v1/spaces/default
+          echo "===== GET /api/v1/spaces/default/repos ====="; A /api/v1/spaces/default/repos
+          echo "===== POST /api/v1/spaces (create probe-space) ====="
+          curl -s -o /tmp/b -w '%{http_code}\n' -X POST -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
+            -d '{"identifier":"probe-space","description":"probe"}' http://localhost:3000/api/v1/spaces; head -c 300 /tmp/b; echo
+          echo "===== GET /api/v1/spaces/probe-space/repos ====="; A /api/v1/spaces/probe-space/repos
+          echo "===== POST /api/v1/repos (create in probe-space) ====="
+          curl -s -o /tmp/b -w '%{http_code}\n' -X POST -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
+            -d '{"parent_ref":"probe-space","identifier":"probe-repo","description":"x"}' http://localhost:3000/api/v1/repos; head -c 300 /tmp/b; echo
+          echo "===== GET /api/v1/spaces/probe-space/repos (again) ====="; A /api/v1/spaces/probe-space/repos
+          echo "===== GET /api/v1/repos/probe-space/probe-repo ====="; A /api/v1/repos/probe-space/probe-repo
+          echo "===== GET /api/v1/repos/probe-space/probe-repo/branches ====="; A /api/v1/repos/probe-space/probe-repo/branches
+
+      - name: Emit findings as annotations
+        if: always()
+        run: |
+          echo "::notice title=CONTRACT::memberships+spaces+repos probed; see step log above"
+          docker logs oss --tail 30 || true
+
+      - name: Dump full output as artifact
+        if: always()
+        run: |
+          { echo "=== docker logs ==="; docker logs oss || true; } > /tmp/oss.log
+          echo "ok"
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f oss || true
