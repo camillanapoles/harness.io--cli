@@ -1,10 +1,13 @@
 name: OSS End-to-End
 
-# Prova o ciclo completo do módulo `server`: o próprio CLI sobe o Harness
-# Open Source e fala com ele. É o teste que valida C2 (server lifecycle).
+# Prova o ciclo completo: o próprio CLI sobe o Harness Open Source, autentica
+# com um PAT local e roda comandos `code` contra /api/v1 — sem conta Cloud.
 #
-# Diagnóstico, não gate: as rotas de delivery ainda usam paths do Cloud, então
-# o objetivo aqui é medir o que já funciona contra /api/v1 e o que falta.
+# Cobre M2 Fase 2 (REQ-204/205): o adapter flavor:oss deve traduzir o path,
+# suprimir accountIdentifier/Harness-Account e usar Authorization: Bearer.
+#
+# Diagnóstico, não gate: cada comando reporta o próprio rc numa annotation,
+# porque o serviço de logs do GitHub tem retornado EOF neste ambiente.
 
 on:
   workflow_dispatch:
@@ -12,6 +15,8 @@ on:
     paths:
       - 'modules/server/**'
       - 'pkg/spec/server.spec.yaml'
+      - 'pkg/auth/**'
+      - 'pkg/client/**'
       - '.github/workflows/oss-e2e.yml'
 
 jobs:
@@ -39,23 +44,69 @@ jobs:
       - name: Start OSS via the CLI
         run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
 
-      - name: server:status after start
-        run: ./bin/harness get server:status
-
-      - name: Prove the API contract (401/405 = real API, 200 HTML = SPA)
+      - name: Prove the API contract
         run: |
           for p in /api/v1/user /api/v1/spaces /api/v1/repos; do
             CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
             echo "::notice title=API $p::HTTP $CODE"
           done
 
-      - name: Try a Cloud-path command against the OSS server
+      - name: Register OSS user and create a PAT
         run: |
-          # Expected to fail: /code/api/v1/* is not an OSS route. This documents
-          # the remaining work (route rewriting for flavor=oss).
+          set -e
+          REG=$(curl -s -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"e2e","email":"e2e@example.com","display_name":"E2E","password":"HarnessE2E123!"}')
+          echo "register body: $(echo "$REG" | head -c 160)"
+          ACCESS=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          if [ -z "$ACCESS" ]; then
+            LOGIN=$(curl -s -X POST http://localhost:3000/api/v1/login \
+              -H 'Content-Type: application/json' \
+              -d '{"login_identifier":"e2e","password":"HarnessE2E123!"}')
+            ACCESS=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          fi
+          PAT=$(curl -s -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $ACCESS" -H 'Content-Type: application/json' \
+            -d '{"identifier":"e2e-pat"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          echo "OSS_PAT=$PAT" >> "$GITHUB_ENV"
+          echo "::notice title=Auth OSS::access=$([ -n "$ACCESS" ] && echo ok || echo fail) pat=$([ -n "$PAT" ] && echo ok || echo fail)"
+
+      - name: Write an oss-flavor profile
+        run: |
           ./bin/harness auth login --api-url http://localhost:3000 \
-            --api-token dummy --no-validate || true
-          ./bin/harness list repository 2>&1 | head -n 5 || true
+            --api-token "$OSS_PAT" --no-validate --overwrite || true
+          CFG="$HOME/.harness/config.yaml"
+          echo "--- config antes ---"; head -c 300 "$CFG" 2>/dev/null || echo "(sem config)"
+          python3 -c "
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+if p.exists():
+    s = p.read_text()
+    if 'flavor:' not in s:
+        s = re.sub(r'(profiles:\n\s+\S+:\n)', r'\1    flavor: oss\n', s, count=1)
+        p.write_text(s)
+    print(s[:400])
+" "$CFG"
+          echo "::notice title=Profile::$(tr '\n' ' ' < "$CFG" 2>/dev/null | head -c 350 | tr -d '%')"
+
+      - name: Run code commands against OSS
+        run: |
+          set +e
+          run() {
+            OUT=$("$@" 2>&1); RC=$?
+            echo "--- $* (rc=$RC)"
+            echo "$OUT" | head -n 8
+            MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
+            echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+          }
+          run ./bin/harness auth status
+          run ./bin/harness list repository
+          run ./bin/harness create repository --set identifier=e2e-repo
+          run ./bin/harness list repository
+          run ./bin/harness get repository e2e-repo
+          run ./bin/harness list branch e2e-repo
+          run ./bin/harness list pipeline
+          exit 0
 
       - name: server:logs
         run: ./bin/harness get server:logs --lines 20

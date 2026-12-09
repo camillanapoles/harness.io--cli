@@ -93,6 +93,16 @@ const HeaderHarnessAccount = "Harness-Account"
 // It also sets Harness-Account from AccountID unless the request already
 // carries one (e.g. from pipeline_auth Headers) or AccountID is empty.
 func (a *ResolvedAuth) SetAuthHeader(req *http.Request) {
+	// Harness Open Source has no account concept: it would treat a Harness-Account
+	// header as noise, so it is suppressed along with the accountIdentifier query.
+	oss := IsOSSFlavor(a.Flavor)
+	if oss {
+		// OSS authenticates with a user token over Authorization: Bearer.
+		if a.PATToken != "" {
+			req.Header.Set("Authorization", "Bearer "+a.PATToken)
+			return
+		}
+	}
 	switch {
 	case len(a.Headers) > 0:
 		for k, v := range a.Headers {
@@ -102,6 +112,9 @@ func (a *ResolvedAuth) SetAuthHeader(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+a.SSOToken)
 	default:
 		req.Header.Set("x-api-key", a.PATToken)
+	}
+	if oss {
+		return
 	}
 	SetAccountHeader(req, a.AccountID)
 }
