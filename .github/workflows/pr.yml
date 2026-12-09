@@ -236,6 +236,14 @@ jobs:
           # name reports the CAUSE, not whichever step happened to run last.
           # Reading the last "ok" line is what made an earlier run say
           # "gobuild_ok" while the job was red.
+          # The offending file name is the single most useful token here, so it
+          # goes into the artifact name when gofmt is what failed.
+          GFILE=$(grep -aoE 'GOFMT_FILES=.*' preflight.log 2>/dev/null | head -1 | cut -d= -f2- | tr '/.' '__' | tr -cd 'a-zA-Z0-9_-' | head -c 40)
+          if [ -n "$GFILE" ]; then
+            echo "PREFLIGHT_VERDICT=gofmt_${GFILE}" >> "$GITHUB_ENV" || true
+            echo "::error title=gofmt offending file::${GFILE}"
+            exit 0
+          fi
           FIRST=$(grep -aoE 'FIRST_FAILURE=.*' preflight.log 2>/dev/null | head -1 | cut -d= -f2-)
           if [ -n "$FIRST" ]; then
             VERDICT=FAILED

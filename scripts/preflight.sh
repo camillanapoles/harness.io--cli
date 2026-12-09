@@ -80,13 +80,16 @@ report() {
 
 # 1. Formatting. `gofmt -l` lists offending files without rewriting them.
 check_gofmt() {
-  local bad
+  local bad rc
   bad=$(gofmt -l . 2>&1)
-  local rc=$?
+  rc=$?
   if [ -n "$bad" ]; then
     echo "these files are not gofmt-clean:"
     echo "$bad" | sed 's/^/    /'
-    echo "fix with: gofmt -w \$(gofmt -l .)"
+    # The first offending path also goes into the artifact name, so the file is
+    # identifiable even when neither the log nor the artifact body is readable.
+    echo "GOFMT_FILES=$(echo "$bad" | head -1)" >&2
+    echo "fix with: gofmt -w $(gofmt -l . 2>/dev/null | tr '\n' ' ')"
     return 1
   fi
   [ "$rc" -eq 0 ] && echo "all files formatted"
