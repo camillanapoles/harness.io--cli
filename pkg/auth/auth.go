@@ -206,6 +206,11 @@ func Validate(r *ResolvedAuth) error {
 		if r.PATToken == "" {
 			return fmt.Errorf("no token found for profile — run '%s' to re-authenticate", r.LoginHint("login"))
 		}
+		// Harness Open Source issues opaque tokens: the Cloud pat.<acct>.<id>.<secret>
+		// shape and the account-must-match rule do not apply.
+		if IsOSSFlavor(r.Flavor) {
+			return nil
+		}
 		if err := ValidatePATFormat(r.PATToken); err != nil {
 			if r.Source == SourceEnv {
 				return fmt.Errorf("%s is invalid: %w", hbase.EnvAPIKey, err)
