@@ -146,6 +146,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # only-new-issues diffs against the PR base; a shallow clone has no
+          # base to diff against and the action then reports pre-existing
+          # findings from the whole repository.
+          fetch-depth: 0
 
       - uses: actions/setup-go@v7
         with:
