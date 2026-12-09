@@ -16,8 +16,8 @@ fora do gofmt. Testes e contrato não conseguem dizer nada de útil sobre uma
 árvore que nem formata direito — pagar por eles antes disso é desperdício.
 
 ```
-changes → preflight (gofmt+vet+build) → lint → specs → test / contract
-                                    ↘ debt (informativo, nunca bloqueia)
+changes → lint (gofmt+vet+build+golangci) → specs → test / contract
+                                        ↘ debt (informativo, nunca bloqueia)
 ```
 
 Cada etapa posterior declara `needs:` sobre as anteriores, então uma falha de
@@ -32,8 +32,11 @@ scripts/preflight.sh --full   # + testes
 task preflight                # o mesmo
 ```
 
-O script é o mesmo que o job `Preflight` roda no CI, de propósito: uma única
-definição de "limpo", para "passou local" e "passou no CI" não divergirem.
+O script é o mesmo que o job `Lint` roda no CI, de propósito: uma única
+definição de "limpo", para "passou local" e "passou no CI" não divergirem. Ele
+roda como step do próprio job de lint (e não como job separado) porque o
+toolchain já está instalado ali — um segundo job pagava um segundo setup-go
+pelos mesmos três checks.
 
 ### O que foi removido do caminho crítico
 

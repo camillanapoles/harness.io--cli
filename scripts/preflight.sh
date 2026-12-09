@@ -59,6 +59,7 @@ step() {
   printf '%s\n' "$out"
   if [ "$rc" -eq 0 ]; then
     printf '    ok (%ss)\n' "$(( $(date +%s) - start ))"
+    [ -n "${GITHUB_ACTIONS:-}" ] && printf '::notice title=preflight %s::ok\n' "$name"
   else
     printf '    \033[31mFAILED\033[0m (%ss)\n' "$(( $(date +%s) - start ))" >&2
     # Surface the concrete lines, not just the step name: "preflight failed"
@@ -122,6 +123,9 @@ if [ "$FULL" -eq 1 ]; then
 fi
 
 if [ "$FAILED" -ne 0 ]; then
+  # The summary is an annotation on purpose: this repository's job log endpoint
+  # answers EOF, so anything only written to stdout is unreadable afterwards.
+  [ -n "${GITHUB_ACTIONS:-}" ] && printf '::error title=preflight::FAILED — see the step marked FAILED above\n'
   cat >&2 <<'EOF'
 
 preflight FAILED — do not push.

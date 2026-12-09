@@ -150,38 +150,6 @@ jobs:
   #
   # "Gate-driven" in one line: cheap checks first, everything else only on
   # success, and the failure names the file and line in the job summary.
-  # ------------------------------------------------------------- preflight ---
-  # Same script a developer runs before pushing (scripts/preflight.sh). Running
-  # it in CI too is the point: one definition of "clean", so "it passed locally"
-  # and "it passed in CI" cannot drift apart.
-  preflight:
-    name: Preflight (blocker)
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            modules/har/go.sum
-
-      - name: gofmt + vet + build
-        run: |
-          OUT=$(./scripts/preflight.sh 2>&1); RC=$?
-          echo "$OUT"
-          if [ $RC -eq 1 ]; then
-            echo "$OUT" | grep -E 'not gofmt-clean|^    [a-zA-Z0-9_./-]+\.go|FAILED' | head -n 20 | while read -r line; do
-              MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
-              echo "::error title=preflight::$MSG"
-            done
-          fi
-          exit $RC
-
   lint:
     name: Lint (blocker)
     needs: changes
@@ -220,6 +188,22 @@ jobs:
       # error ("don't specify manually --new* args when requesting only new
       # issues"). only-new-issues alone selects exactly the branch diff, which
       # is what this gate wants.
+      # The local gate, run in CI too: same script, so "passed locally" and
+      # "passed in CI" cannot drift. It lives in this job rather than its own
+      # because setup-go is already paid for here — a second job meant a second
+      # toolchain install for the same three checks.
+      - name: gofmt + vet + build (scripts/preflight.sh)
+        run: |
+          OUT=$(./scripts/preflight.sh 2>&1); RC=$?
+          echo "$OUT"
+          if [ $RC -ne 0 ]; then
+            echo "$OUT" | grep -E 'not gofmt-clean|FAILED|^    [a-zA-Z0-9_./-]+\.go' | head -n 20 | while read -r line; do
+              MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+              echo "::error title=preflight::$MSG"
+            done
+          fi
+          exit $RC
+
       - name: Lint only what this branch introduced
         uses: golangci/golangci-lint-action@v9
         with:
@@ -231,7 +215,7 @@ jobs:
   # ------------------------------------------------------------------- test ---
   test:
     name: Unit tests
-    needs: [changes, preflight, lint, specs]
+    needs: [changes, lint, specs]
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -271,7 +255,7 @@ jobs:
   # ------------------------------------------------------------------ specs ---
   specs:
     name: Specs (blocker)
-    needs: [changes, preflight]
+    needs: [changes, lint]
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -342,7 +326,7 @@ jobs:
   # --------------------------------------------------------------- contrato ---
   contract:
     name: OSS contract
-    needs: [changes, preflight, lint]
+    needs: [changes, lint]
     if: needs.changes.outputs.oss == 'true'
     runs-on: ubuntu-latest
     steps:
