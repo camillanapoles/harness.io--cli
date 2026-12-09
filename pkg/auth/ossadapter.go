@@ -1,0 +1,128 @@
+// Copyright © 2026 Harness Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package auth
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/harness/cli/v3/pkg/config"
+)
+
+// OSS flavor adaptation.
+//
+// Harness Cloud and Harness Open Source are the same product with different API
+// contracts:
+//
+//   Cloud: /gateway/*, /ng/api/*, /code/api/v1/*, ?accountIdentifier=…
+//   OSS:   /api/v1/*                       (no account concept; spaces instead)
+//
+// The specs describe the Cloud contract, because that is the complete one. When a
+// profile declares flavor: oss, the CLI translates at the single URL-assembly
+// point instead of forking 20 spec files. Paths with no OSS counterpart are
+// rejected with an actionable error rather than being sent — the OSS frontend
+// answers unknown paths with HTTP 200 HTML, so a silent pass-through would look
+// like success and then fail while parsing.
+
+// ossRewritePrefix is the one Cloud prefix that maps onto the OSS API root.
+const (
+	ossRewritePrefix = "/code/api/v1"
+	ossAPIRoot       = "/api/v1"
+
+	// CloudOnlyReason is the message used when a path has no OSS counterpart.
+	cloudOnlyReason = "not available in Harness Open Source (this endpoint exists only on Harness Cloud)"
+)
+
+// cloudOnlyPrefixes are Cloud API roots that Harness Open Source does not serve.
+// Kept as an explicit list (not a heuristic) so the error names the real reason.
+var cloudOnlyPrefixes = []string{
+	"/gateway/",
+	"/ng/",
+	"/pipeline/api",
+	"/ccm/",
+	"/fme/",
+	"/sto/",
+	"/gitops/",
+	"/iacm/",
+	"/scs/",
+	"/adlc/",
+	"/pm/",
+	"/authz/",
+	"/vibe-orchestrator/",
+	"/query-service/",
+	"/schema-service/",
+	"/har/",
+	"/audit/",
+}
+
+// OSSPathResult is the outcome of translating one Cloud path to the OSS contract.
+type OSSPathResult struct {
+	// Path is the path to request (unchanged when the input is already OSS-shaped).
+	Path string
+	// Supported reports whether Harness Open Source serves this operation.
+	Supported bool
+	// Reason explains a rejection; empty when Supported.
+	Reason string
+}
+
+// IsOSSFlavor reports whether a profile flavor means "Harness Open Source".
+// An empty flavor is Cloud: existing profiles keep their exact behavior.
+func IsOSSFlavor(flavor string) bool {
+	return strings.EqualFold(strings.TrimSpace(flavor), config.FlavorOSS)
+}
+
+// ToOSSPath translates a Cloud API path to the Harness Open Source contract.
+//
+// Rules, in order:
+//  1. Already /api/v1… → returned unchanged (idempotent, so retries are safe).
+//  2. /code/api/v1… → /api/v1…   (the OSS repo/PR API lives at the API root).
+//  3. A known Cloud-only prefix → Supported=false with the reason.
+//  4. Anything else → Supported=false, because guessing is worse than refusing.
+func ToOSSPath(cloudPath string) OSSPathResult {
+	p := cloudPath
+	if p == "" {
+		return OSSPathResult{Path: p, Supported: false, Reason: "empty path"}
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+
+	// 1. Already OSS-shaped.
+	if p == ossAPIRoot || strings.HasPrefix(p, ossAPIRoot+"/") || strings.HasPrefix(p, ossAPIRoot+"?") {
+		return OSSPathResult{Path: p, Supported: true}
+	}
+
+	// 2. Code module maps onto the API root.
+	if strings.HasPrefix(p, ossRewritePrefix+"/") {
+		return OSSPathResult{Path: ossAPIRoot + strings.TrimPrefix(p, ossRewritePrefix), Supported: true}
+	}
+	if p == ossRewritePrefix {
+		return OSSPathResult{Path: ossAPIRoot, Supported: true}
+	}
+
+	// 3. Known Cloud-only surface: name the reason.
+	for _, prefix := range cloudOnlyPrefixes {
+		if strings.HasPrefix(p, prefix) {
+			return OSSPathResult{Path: p, Supported: false, Reason: cloudOnlyReason}
+		}
+	}
+
+	// 4. Unknown prefix: refuse instead of guessing.
+	return OSSPathResult{
+		Path:      p,
+		Supported: false,
+		Reason:    "unrecognized API path for Harness Open Source: no /api/v1 counterpart is known",
+	}
+}
+
+// OSSUnsupportedError builds the user-facing error for an unsupported path.
+// One line, actionable, no stack trace.
+func OSSUnsupportedError(method, path, reason string) error {
+	return fmt.Errorf(
+		"%s %s: %s\n\n"+
+			"The active profile uses flavor: oss. Harness Open Source serves only /api/v1/*.\n"+
+			"Run 'harness get server:status' to confirm the server contract, or switch to a\n"+
+			"Cloud profile with 'harness auth login --profile <cloud-profile>'.",
+		method, path, reason)
+}

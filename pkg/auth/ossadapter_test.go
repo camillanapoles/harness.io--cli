@@ -1,0 +1,105 @@
+// Copyright © 2026 Harness Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package auth
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestIsOSSFlavor(t *testing.T) {
+	tests := []struct {
+		flavor string
+		want   bool
+	}{
+		{"", false},        // legacy/Cloud profile
+		{"cloud", false},   // explicit Cloud
+		{"oss", true},      // Open Source
+		{"OSS", true},      // case-insensitive
+		{" oss ", true},    // trimmed
+		{"on-prem", false}, // unknown values stay Cloud
+	}
+	for _, tc := range tests {
+		if got := IsOSSFlavor(tc.flavor); got != tc.want {
+			t.Errorf("IsOSSFlavor(%q) = %v, want %v", tc.flavor, got, tc.want)
+		}
+	}
+}
+
+func TestToOSSPathRewrites(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"repos", "/code/api/v1/repos", "/api/v1/repos"},
+		{"repo by id", "/code/api/v1/repos/r1", "/api/v1/repos/r1"},
+		{"fork", "/code/api/v1/repos/r1/fork", "/api/v1/repos/r1/fork"},
+		{"fork-sync", "/code/api/v1/repos/r1/fork-sync", "/api/v1/repos/r1/fork-sync"},
+		{"nested pullreq", "/code/api/v1/repos/r1/pullreq/7/merge", "/api/v1/repos/r1/pullreq/7/merge"},
+		// Idempotent: already-OSS paths survive a second pass.
+		{"already oss", "/api/v1/repos", "/api/v1/repos"},
+		{"oss root", "/api/v1", "/api/v1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ToOSSPath(tc.in)
+			if !got.Supported {
+				t.Fatalf("ToOSSPath(%q) not supported: %s", tc.in, got.Reason)
+			}
+			if got.Path != tc.want {
+				t.Fatalf("ToOSSPath(%q) = %q, want %q", tc.in, got.Path, tc.want)
+			}
+		})
+	}
+}
+
+func TestToOSSPathRejectsCloudOnly(t *testing.T) {
+	cloudOnly := []string{
+		"/gateway/pipeline/api/pipelines",
+		"/ng/api/accounts/acc",
+		"/pipeline/api/pipeline/execute",
+		"/ccm/api/budgets",
+		"/iacm/api/workspaces",
+		"/gitops/api/apps",
+		"/har/api/v3/system/info",
+	}
+	for _, path := range cloudOnly {
+		t.Run(path, func(t *testing.T) {
+			got := ToOSSPath(path)
+			if got.Supported {
+				t.Fatalf("ToOSSPath(%q) should be rejected on OSS", path)
+			}
+			if !strings.Contains(got.Reason, "Open Source") {
+				t.Fatalf("reason for %q should name Harness Open Source, got %q", path, got.Reason)
+			}
+		})
+	}
+}
+
+// An unknown prefix is refused rather than guessed: the OSS frontend answers
+// unknown paths with HTTP 200 HTML, so sending it would look like success.
+func TestToOSSPathRefusesUnknown(t *testing.T) {
+	got := ToOSSPath("/something/unmapped")
+	if got.Supported {
+		t.Fatal("unknown prefix must not be treated as supported")
+	}
+	if !strings.Contains(got.Reason, "no /api/v1 counterpart") {
+		t.Fatalf("reason should explain the missing counterpart, got %q", got.Reason)
+	}
+}
+
+func TestOSSUnsupportedErrorIsActionable(t *testing.T) {
+	err := OSSUnsupportedError("GET", "/gateway/x", cloudOnlyReason)
+	msg := err.Error()
+	for _, want := range []string{"GET /gateway/x", "flavor: oss", "/api/v1/", "server:status"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error message missing %q:\n%s", want, msg)
+		}
+	}
+	// One actionable block, not a stack trace.
+	if strings.Count(msg, "\n") > 6 {
+		t.Errorf("error too long (%d newlines); keep it one actionable block:\n%s", strings.Count(msg, "\n"), msg)
+	}
+}

@@ -413,12 +413,24 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 		}
 	}
 
-	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, r.Path))
+	// Harness Open Source serves /api/v1/* only, and has no account concept.
+	// Translate once, here, instead of forking every spec for the second flavor.
+	ossFlavor := auth.IsOSSFlavor(c.resolved.Flavor)
+	reqPath := r.Path
+	if ossFlavor {
+		tr := auth.ToOSSPath(r.Path)
+		if !tr.Supported {
+			return nil, nil, auth.OSSUnsupportedError(r.Method, r.Path, tr.Reason)
+		}
+		reqPath = tr.Path
+	}
+
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, reqPath))
 	if err != nil {
 		return nil, nil, fmt.Errorf("building URL: %w", err)
 	}
 	q := u.Query()
-	if !r.NoAccountID && !c.NoAccountID {
+	if !ossFlavor && !r.NoAccountID && !c.NoAccountID {
 		q.Set("accountIdentifier", c.resolved.AccountID)
 	}
 	for k, v := range r.QueryParams {

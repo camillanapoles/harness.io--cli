@@ -67,6 +67,7 @@ type ResolvedAuth struct {
 	Email           string    // user email from profile; empty for env-var auth or legacy profiles
 	UserType        string    // config.UserTypeUser or config.UserTypeServiceAccount; empty for env-var auth, legacy profiles, or SSO
 	UserID          string    // Harness user uuid from profile; empty for env-var auth, legacy profiles, or service accounts
+	Flavor          string    // config.FlavorCloud (empty) or config.FlavorOSS
 	TokenKind       TokenKind // pat, sat, st, jwt, or "" (unknown)
 	TokenEnvVar     string    // name of the env var the token came from; empty when it came from the credentials file
 
@@ -412,6 +413,7 @@ func resolveProfile(name string) (*ResolvedAuth, error) {
 		UserID:      p.UserID,
 		TokenKind:   TokenType(activeToken),
 		TokenEnvVar: tokenEnvVar,
+		Flavor:      p.Flavor,
 	}
 	if tokenEnvVar != "" {
 		// The stored identity belongs to whoever logged in, not the env key's owner.
