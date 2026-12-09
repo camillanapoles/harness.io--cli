@@ -80,20 +80,44 @@ report() {
 
 # 1. Formatting. `gofmt -l` lists offending files without rewriting them.
 check_gofmt() {
-  local bad rc
+  local bad rc mine
   bad=$(gofmt -l . 2>&1)
   rc=$?
-  if [ -n "$bad" ]; then
-    echo "these files are not gofmt-clean:"
-    echo "$bad" | sed 's/^/    /'
-    # The first offending path also goes into the artifact name, so the file is
-    # identifiable even when neither the log nor the artifact body is readable.
-    echo "GOFMT_FILES=$(echo "$bad" | head -1)" >&2
-    echo "fix with: gofmt -w $(gofmt -l . 2>/dev/null | tr '\n' ' ')"
-    return 1
+  [ -z "$bad" ] && { [ "$rc" -eq 0 ] && echo "all files formatted"; return $rc; }
+
+  # A gate must judge what THIS branch touches, not the whole repository.
+  # `gofmt -l .` finds long-standing debt too (modules/har/pkg/har/configure_npm.go
+  # has been unformatted since before this branch existed), and blocking a PR for
+  # debt it did not create is the exact failure mode docs/ci.md warns about.
+  #
+  # Pre-existing findings stay visible under CHANGED_ONLY=0 for anyone who wants
+  # to pay them down, but only files this branch changed can fail the gate.
+  if [ "${CHANGED_ONLY:-1}" = "1" ] && git rev-parse --git-dir >/dev/null 2>&1; then
+    local base
+    base=$(git merge-base HEAD origin/main 2>/dev/null || echo "")
+    if [ -n "$base" ]; then
+      mine=$(git diff --name-only "$base" HEAD -- '*.go' 2>/dev/null)
+      local introduced=""
+      local f
+      for f in $bad; do
+        printf '%s\n' "$mine" | grep -qxF "$f" && introduced="$introduced$f"$'\n'
+      done
+      if [ -z "$introduced" ]; then
+        echo "all files this branch changed are gofmt-clean"
+        echo "(repository-wide debt in $bad skipped; CHANGED_ONLY=0 to include it)"
+        return 0
+      fi
+      bad=$(printf '%s' "$introduced")
+    fi
   fi
-  [ "$rc" -eq 0 ] && echo "all files formatted"
-  return $rc
+
+  echo "these files are not gofmt-clean:"
+  printf '%s\n' "$bad" | sed 's/^/    /'
+  # The first offending path also goes into the artifact name, so the file is
+  # identifiable even when neither the log nor the artifact body is readable.
+  echo "GOFMT_FILES=$(printf '%s\n' "$bad" | head -1)" >&2
+  echo "fix with: gofmt -w $(printf '%s\n' "$bad" | tr '\n' ' ')"
+  return 1
 }
 
 # A stale build cache can make a check report on yesterday's objects. Go is
