@@ -173,13 +173,16 @@ jobs:
       #
       # A single `golangci-lint run` cannot express both, and pretending it can
       # is how a PR stays red for debt it never created.
+      # The action owns the --new* flags: passing one manually is an explicit
+      # error ("don't specify manually --new* args when requesting only new
+      # issues"). only-new-issues alone selects exactly the branch diff, which
+      # is what this gate wants.
       - name: Lint only what this branch introduced
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
           install-mode: goinstall
           only-new-issues: true
-          args: --new-from-merge-base=origin/${{ github.event.repository.default_branch }}
 
       - name: Report pre-existing findings (does not block)
         if: always()
