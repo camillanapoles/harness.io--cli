@@ -2,6 +2,8 @@
 
 Medido no `oss-e2e.yml` contra `harness/harness` de verdade. Nada aqui é suposição.
 
+> **Estado atualizado:** a seção 4 abaixo é histórica. A escolha do espaço foi decidida e implementada em `.planning/PROJECT.md` INVARIANTE 2b; não é blocker nem questão a reabrir. O blocker atual de M2 é REQ-205 (fork/sync não provado pela imagem release), documentado em `.planning/phases/06-m2-e2e-verification/`.
+
 ## 1. Repositório exige espaço (semântica, não path)
 
 | | Cloud | OSS |
@@ -29,10 +31,6 @@ Alguns specs declaram `v1/orgs/...` **sem barra inicial** (`pipeline.spec.yaml:5
 | `harness list pipeline` | ✅ recusa com razão clara (Cloud-only) |
 | `harness create repository:fork` | ⚠️ chega ao OSS, exige `parent_ref` válido |
 
-## 4. Por que não "consertar" agora
-Requer decisão de produto: com `flavor: oss`, qual espaço usar por padrão? Opções:
-- **(a)** `--space` flag explícita, erro se ausente (previsível)
-- **(b)** espaço do profile (`--space` no login), com default `default`
-- **(c)** auto-descoberta do primeiro espaço do usuário
+## 4. Decisão de produto — histórica, supersedida
 
-**(b)** é o mais próximo do que o Cloud faz com org/project. Recomendo (b).
+Na medição original, a política estava em aberto e a recomendação era a opção (b). A decisão posterior implementada em `.planning/PROJECT.md` INVARIANTE 2b enriquece essa proposta: ordem explícita por `--space`, espaço pessoal, `default`, espaço único; sem adivinhar quando ambíguo. Bootstrap e recuperação também estão definidos ali. Esta seção preserva o histórico, não solicita nova decisão.
