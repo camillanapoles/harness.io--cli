@@ -200,7 +200,12 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 		return r
 	}
 
-	if resolved.AuthType != auth.AuthTypeSSO {
+	// OSS tokens are opaque: the server issues an arbitrary string and has no
+	// account concept, so the pat.<account>.<token>.<secret> shape does not
+	// apply. Validating it anyway made `auth status` fail on a profile that
+	// `auth login --flavor oss` had just accepted — the CLI contradicting
+	// itself in two consecutive commands.
+	if resolved.AuthType != auth.AuthTypeSSO && !auth.IsOSSFlavor(resolved.Flavor) {
 		if err := auth.ValidatePATFormat(resolved.PATToken); err != nil {
 			r.Status.User = checkResult{OK: false, Error: err.Error()}
 			r.Status.Account = skip
