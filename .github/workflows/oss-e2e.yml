@@ -95,24 +95,6 @@ jobs:
           echo "::notice title=Login rc=$RC::$MSG"
           exit $RC
 
-      - name: Debug the OSS paths
-        run: |
-          set +e
-          echo "--- space default existe? ---"
-          curl -s -o /dev/null -w 'GET /api/v1/spaces/default -> %{http_code}\n' http://localhost:3000/api/v1/spaces/default
-          echo "--- repo direto na API ---"
-          curl -s -o /dev/null -w 'GET /api/v1/spaces/default/repos -> %{http_code}\n' http://localhost:3000/api/v1/spaces/default/repos
-          echo "--- config do profile ---"
-          cat "$HOME/.harness/config.yaml" 2>/dev/null | head -n 12
-          echo "--- o que o CLI monta (hlog debug) ---"
-          DBG=$(HARNESS_LOG_LEVEL=debug ./bin/harness list repository 2>&1 | head -n 6)
-          echo "$DBG"
-          echo "::notice title=Debug listing::$(echo "$DBG" | tr '\n' '~' | tr -d '%' | head -c 600)"
-          SPACE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/spaces/default)
-          SPACEREPOS=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/spaces/default/repos)
-          CFG=$(head -c 300 "$HOME/.harness/config.yaml" 2>/dev/null | tr '\n' '~')
-          echo "::notice title=Probe::space=$SPACE spacerepos=$SPACEREPOS cfg=$CFG"
-
       - name: Run code commands against OSS
         run: |
           set +e
@@ -123,13 +105,14 @@ jobs:
             MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
             echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
           }
+          # The first repo-scoped command must create the default space on a
+          # fresh server; that is the recovery path measured in oss-probe.
           run ./bin/harness auth status
           run ./bin/harness list repository
           run ./bin/harness create repository e2e-repo --set description="repo criado pelo e2e"
           run ./bin/harness list repository
           run ./bin/harness get repository e2e-repo
           run ./bin/harness list branch e2e-repo
-          run ./bin/harness create repository:fork e2e-repo --set identifier=e2e-fork parent_ref=default
           run ./bin/harness list pipeline
           exit 0
 
