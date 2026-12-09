@@ -87,9 +87,11 @@ jobs:
             echo "| Só docs | ${{ steps.filter.outputs.docs_only }} | nada além deste job |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ------------------------------------------------------------------ build ---
-  build:
-    name: Build, test, specs
+  # ------------------------------------------------------------------ setup ---
+  # One place prepares the toolchain and publishes the binaries. The three jobs
+  # below then start together instead of queueing behind one 68-second job.
+  setup:
+    name: Setup (toolchain + binaries)
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
@@ -99,36 +101,58 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          # setup-go caches downloaded modules. That is the cheap half: the
-          # expensive half is compiling the same 700+ files on every run, which
-          # lives in GOCACHE and which setup-go does not cache.
           cache: true
           cache-dependency-path: |
             go.sum
             modules/har/go.sum
 
       - name: Cache the Go build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/go-build
             bin/
-          # Keyed on the sources that produce the artifacts: a change to any Go
-          # file, the module graph, or the Taskfile invalidates it; a change to a
-          # doc, a spec comment or a workflow does not.
           key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'Taskfile.yml', 'modules/har/**') }}
           restore-keys: |
             go-build-${{ runner.os }}-
-
-      - name: Report the cache
-        run: |
-          echo "GOCACHE=$(go env GOCACHE)"
-          echo "entradas no cache: $(find "$(go env GOCACHE)" -type f 2>/dev/null | wc -l)"
 
       - name: Install Task
         uses: arduino/setup-task@v3
         with:
           version: 3.48.0
+
+      - name: Build binaries
+        run: |
+          START=$(date +%s)
+          task build
+          echo "::notice title=Build::binários em $(( $(date +%s) - START ))s"
+
+      - name: Publish binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: harness-bin
+          path: |
+            bin/
+            devhome/bin/
+          retention-days: 1
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------- lint ---
+  lint:
+    name: Lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -137,17 +161,38 @@ jobs:
           install-mode: goinstall
           only-new-issues: true
 
-      # Failure output becomes annotations, not just log lines.
-      #
-      # The action log service has repeatedly answered EOF in this repository
-      # (the log blob is not reachable from this environment), so a red job has
-      # been undiagnosable: the error exists, nobody can read it. Annotations are
-      # served from a different endpoint and always arrive.
+  # ------------------------------------------------------------------- test ---
+  test:
+    name: Unit tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Cache the Go build cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'Taskfile.yml', 'modules/har/**') }}
+          restore-keys: |
+            go-build-${{ runner.os }}-
+
+      # Failure output becomes annotations, not just log lines. The action log
+      # service has repeatedly answered EOF in this repository, so a red job has
+      # been undiagnosable: the error exists and nobody can read it.
       - name: Unit tests
         run: |
           START=$(date +%s)
           trap 'echo "::notice title=Tempo de testes::$(( $(date +%s) - START ))s"' EXIT
-          emit() { printf '%s\n' "$1" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}' | xargs -0 -I{} echo "::error title=$2::{}"; }
           OUT=$(go test ./... -race -count=1 2>&1) && { echo "$OUT" | tail -n 20; exit 0; }
           echo "$OUT" | grep -E '^(---|FAIL|# |.*\.go:[0-9]+)' | head -n 25 | while read -r line; do
             MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
@@ -156,20 +201,32 @@ jobs:
           echo "$OUT" | tail -n 40
           exit 1
 
-      - name: Build
-        run: |
-          START=$(date +%s)
-          OUT=$(task build 2>&1) && { echo "$OUT" | tail -n 10; exit 0; }
-          echo "$OUT" | grep -E '\.go:[0-9]+|error|cannot|undefined' | head -n 25 | while read -r line; do
-            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
-            echo "::error title=build::$MSG"
-          done
-          echo "$OUT" | tail -n 40
-          exit 1
+  # ------------------------------------------------------------------ specs ---
+  specs:
+    name: Specs
+    needs: [changes, setup]
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Report the build time
-        if: always()
-        run: echo "::notice title=Build::task build concluído"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Install Task
+        uses: arduino/setup-task@v3
+        with:
+          version: 3.48.0
+
+      - name: Fetch the binaries built by setup
+        uses: actions/download-artifact@v8
+        with:
+          name: harness-bin
 
       - name: Validate specs
         run: |
@@ -194,7 +251,7 @@ jobs:
           node-version: '24'
 
       - name: Cache GSD Core
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .claude/gsd-core
           key: gsd-core-${{ hashFiles('.gsd/versions.json') }}
@@ -261,7 +318,7 @@ jobs:
 
       - name: Upload the measured contract
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: oss-contract-report
           path: oss-contract-report.txt

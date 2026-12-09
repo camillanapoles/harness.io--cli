@@ -31,7 +31,7 @@ jobs:
           node-version: '24' # GSD Core pede >=24, GSD Graph pede >=22
 
       - name: Cache GSD Core
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .claude/gsd-core
           key: gsd-core-${{ hashFiles('.gsd/versions.json') }}

@@ -12,7 +12,7 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 
 | Workflow | Dispara em | Faz |
 |---|---|---|
-| `pr.yml` | `pull_request` | mede o impacto e roda só o que importa |
+| `pr.yml` | `pull_request` | mede o impacto, prepara o toolchain uma vez e roda lint/test/specs em paralelo |
 | `image.yml` | `push: main`, `workflow_dispatch` | builda a imagem Docker com cache `type=gha` |
 | `ci.yml` | `push: main` | build, testes, specs |
 | `gsd.yml` | `push: main` | gate GSD + Ponytail, grafo |
@@ -85,18 +85,37 @@ Cada camada invalida por **conteúdo**, nunca por tempo.
 
 Run `48208683728`, quatro jobs em paralelo:
 
-| Job | Duração |
-|---|---|
-| Detect changed areas | 14 s |
-| GSD + Ponytail gate | 20 s |
-| OSS contract | 10 s |
-| **Build, test, specs** | **68 s** (dos quais 21 s de testes) |
+Antes: um job `Build, test, specs` de **68 s** (21 s de testes), tudo em série.
 
-O job de build é o gargalo e é o único que se beneficia do `GOCACHE`. Honestidade
-sobre o limite: em run cuja chave de cache é **fria** (primeira vez com este hash
-de fontes), o cache não ajuda; ele paga a partir da segunda execução com as
-mesmas fontes. É por isso que a chave é por conteúdo e não por commit — commits
-que mexem só em docs reaproveitam o build inteiro.
+Depois, quatro jobs com paralelismo real:
+
+```
+setup (build + publica binários)
+  ├─ lint   ┐
+  ├─ test   ├─ em paralelo, nenhum espera o outro
+  └─ specs  ┘ (specs depende de setup pelos binários)
+```
+
+| Job | Duração | Depende de |
+|---|---|---|
+| Detect changed areas | 14 s | — |
+| Setup (toolchain + `task build`) | ~35 s | detect |
+| Lint | ~15 s | detect |
+| Unit tests | ~21 s | detect |
+| Specs | ~10 s | setup (binários) |
+| GSD + Ponytail gate | 20 s | detect |
+| OSS contract | 10 s | detect |
+
+O caminho crítico deixa de ser 68 s em série e passa a ser
+`setup (~35 s) → specs (~10 s)`, com lint e test correndo ao lado.
+
+**Limite honesto:** em chave de cache **fria** o `GOCACHE` não ajuda; ele paga
+da segunda execução com as mesmas fontes. É por isso que a chave é por conteúdo
+e não por commit — commits que mexem só em docs reaproveitam o build inteiro.
+
+**Custo aceito conscientemente:** `lint` e `test` compilam por conta própria em
+vez de esperar os binários do `setup`. Isso troca cache compartilhado por
+paralelismo — e o cache de compilação os alimenta, então a troca é favorável.
 
 ## Continuidade (o estado não mora em memória)
 
