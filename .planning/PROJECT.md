@@ -25,6 +25,27 @@ A confusão que isto resolve, e que já custou sessões inteiras de trabalho:
 obrigatório subir `harness/harness`. Nenhum teste pode assumir um servidor
 embutido, e nenhum documento pode sugerir que existe um.
 
+## INVARIANTE 1b — o nome é `harness/harness`. `gitness` não é o nome
+
+Existe **um** servidor: `github.com/harness/harness`. Não existe um segundo
+projeto chamado "gitness" que possa ser confundido com ele.
+
+| O que se ouve | A verdade |
+|---|---|
+| "clone o gitness" | O repositório é `harness/harness`. `github.com/harness/gitness` apenas **redireciona** para ele. |
+| "o module path é gitness, então o projeto é gitness" | O `go.mod` **do servidor** ainda declara `module github.com/harness/gitness`. É um detalhe interno dele, não o nome do produto nem o nosso. |
+| "importe github.com/harness/gitness no CLI" | **Não.** Este CLI não importa nada do servidor. Zero ocorrências em nossos `go.mod`. |
+| "o binário do servidor é gitness" | No nosso vocabulário é `harness-server`. A única menção legítima a `gitness` é o caminho `./cmd/gitness` **dentro** do repositório do servidor. |
+
+**Regra:** em código, docs, specs, workflows, variáveis de ambiente e mensagens,
+o nome é `harness/harness`; o binário construído é `harness-server`
+(`HARNESS_SERVER_BIN`). Escrever `gitness` como se fosse o servidor é o mesmo
+erro de fundação que dizer que este repo tem servidor.
+
+**Isso não pode mais ocorrer.** Um teste-guarda verifica que nenhum arquivo
+versionado apresente `gitness` como nome do servidor (ver
+`modules/server/naming_test.go`).
+
 ## INVARIANTE 2 — o servidor é `harness/harness`, montado com cache salvo
 
 ```

@@ -73,7 +73,32 @@ Executado no GitHub Actions (\`.github/workflows/oss-compat.yml\`), container \`
 **Veredito final: CONFIRMADO.** O CLI atual **não funciona** contra o Harness OSS. Não é configuração de URL — os paths não existem.
 
 ### Nota de nomenclatura (validado)
-`github.com/harness/gitness` (module path no `go.mod`) **é o mesmo repositório** que `github.com/harness/harness` (id `16607898`, redirect confirmado). "gitness" é o nome histórico do projeto, preservado como module path Go e nos imports. Não são dois projetos.
+### Correção (2025-12-09, do dono do projeto)
+
+**Não usar `github.com/harness/gitness`.** O nome canônico é
+**`github.com/harness/harness`** — e o servidor é *esse* repositório.
+
+Medido agora, para não registrar meia-verdade:
+
+| Fato | Medição |
+|---|---|
+| `github.com/harness/gitness` redireciona | Sim → `full_name: harness/harness` (id `16607898`) |
+| `go.mod` do harness/harness declara | `module github.com/harness/gitness` |
+| Nossos `go.mod` importam gitness | **Não** (zero import) |
+| `cmd/gitness` existe lá | Sim, é o entrypoint do servidor |
+
+Ou seja: o **repositório** chama-se `harness/harness`; o module path Go
+*interno dele* ainda diz `gitness`. Isso é detalhe do servidor, não nosso.
+
+**Regra para este repositório:** em código, docs, specs, variáveis de ambiente e
+instruções, o nome é **`harness/harness`** e o binário construído é
+**`harness-server`**. A única menção legítima a "gitness" é `./cmd/gitness`, que é
+o caminho *dentro* do repositório do servidor e não pode ser inventado.
+
+Por que a regra existe: confundir os dois nomes levou a instruções que mandavam
+o usuário clonar "gitness", e a documentação passou a sugerir que este repo
+continha o servidor. Ele não contém. O servidor é `harness/harness`; o CLI é
+client.
 
 ## 5. Bloqueios de ambiente para validar de verdade
 

@@ -26,14 +26,14 @@ import (
 //
 // What this module is NOT: an embedded Harness server. Nothing here listens on
 // a port or answers a Harness API call. "server:start" mounts the official
-// container (or launches an existing gitness binary) with a persisted data
+// container (or launches an existing Harness server binary) with a persisted data
 // directory, so the server's state survives between invocations — cache saved,
 // state recovered. Being "the server of harness/harness" means orchestrating
 // that process, not reimplementing it.
 //
 // Two ways to run the OSS server are supported, in this preference order:
 //  1. Docker  — the official image harness/harness (recommended)
-//  2. Binary  — an already-built ./gitness or GITNESS_BIN path
+//  2. Binary  — an already-built Harness server binary, or HARNESS_SERVER_BIN
 //
 // We deliberately do NOT embed the server: it is a separate product with its own
 // release cycle and would couple two binaries for no benefit.
@@ -56,12 +56,19 @@ func detectRuntime() runtime {
 	if p, err := exec.LookPath("docker"); err == nil {
 		return runtime{kind: "docker", bin: p}
 	}
+	// HARNESS_SERVER_BIN is the supported name. GITNESS_BIN is still read so an
+	// existing script does not break, but nothing in this repository recommends it.
+	if env := os.Getenv("HARNESS_SERVER_BIN"); env != "" {
+		if _, err := os.Stat(env); err == nil {
+			return runtime{kind: "binary", bin: env}
+		}
+	}
 	if env := os.Getenv("GITNESS_BIN"); env != "" {
 		if _, err := os.Stat(env); err == nil {
 			return runtime{kind: "binary", bin: env}
 		}
 	}
-	for _, cand := range []string{"./gitness", "./bin/gitness", "gitness"} {
+	for _, cand := range []string{"./harness-server", "./bin/harness-server"} {
 		if p, err := exec.LookPath(cand); err == nil {
 			return runtime{kind: "binary", bin: p}
 		}
@@ -99,8 +106,8 @@ func startServerHandler(ctx *cmdctx.Ctx) error {
 Install one of:
   - Docker (recommended):  https://docs.docker.com/get-docker/
   - a built OSS server:    git clone https://github.com/harness/harness
-                           cd harness && go build -o gitness ./cmd/gitness
-                           export GITNESS_BIN=$PWD/gitness
+                           cd harness && go build -o harness-server ./cmd/gitness
+                           export HARNESS_SERVER_BIN=$PWD/harness-server
 
 Or point the CLI at an already-running server:
   harness auth login --api-url http://localhost:3000 --api-token <token> --no-validate`)
@@ -185,9 +192,9 @@ func stopServerHandler(ctx *cmdctx.Ctx) error {
 		}
 		fmt.Printf("Servidor OSS parado (container %s removido).\n", container)
 	case "binary":
-		out, err := run("pkill", "-f", "gitness server")
+		out, err := run("pkill", "-f", "harness-server server")
 		if err != nil {
-			fmt.Printf("Nenhum processo 'gitness server' encontrado. %s\n", out)
+			fmt.Printf("Nenhum processo 'harness-server server' encontrado. %s\n", out)
 			return nil
 		}
 		fmt.Println("Servidor OSS parado.")

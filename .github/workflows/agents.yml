@@ -1,0 +1,104 @@
+name: Agents
+
+# Empurra a fundação para os agentes.
+#
+# O problema: cada sessão nova (humana ou agente) começa sem saber que este
+# repositório é um client e que o servidor é harness/harness. O conhecimento
+# morria em .planning/PROJECT.md, que ninguém é obrigado a abrir.
+#
+# A correção: a cada push em main, a fundação é (1) validada por teste, (2)
+# consolidada num artefato de 90 dias com digest, e (3) publicada no job summary
+# — que é o primeiro texto que qualquer pessoa lê ao abrir a execução.
+#
+# O artefato é o "push": quem inicia uma sessão de agente baixa
+# foundation-<sha>.md e tem, num arquivo, o que antes exigia ler cinco.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/agents/**'
+      - '.planning/PROJECT.md'
+      - 'AGENTS.md'
+      - '.gsd/GSD.md'
+      - 'pkg/auth/osscontract.json'
+  workflow_dispatch:
+
+concurrency:
+  group: agents-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish the foundation for agents
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: The foundation must be enforced, not just written
+        run: |
+          OUT=$(go test ./modules/server/ -run 'TestNaming' -count=1 -v 2>&1) && OK=1 || OK=0
+          echo "$OUT" | tail -n 15
+          if [ "$OK" = "0" ]; then
+            echo "$OUT" | grep -E 'naming_test|FAIL' | head -n 15 | while read -r line; do
+              echo "::error title=Foundation::$line"
+            done
+            echo "::error::a fundação quebrou: o repositório voltou a tratar gitness como servidor"
+            exit 1
+          fi
+          echo "::notice title=Foundation::naming invariant holds (server is harness/harness, client is this repo)"
+
+      - name: Assemble the foundation bundle
+        run: |
+          OUT="foundation.md"
+          {
+            echo "# Foundation bundle — ${GITHUB_REPOSITORY}@${GITHUB_SHA:0:7}"
+            echo ""
+            echo "> Gerado por \`.github/workflows/agents.yml\`. Lido primeiro por qualquer"
+            echo "> sessão de agente. Fonte canônica: \`.planning/PROJECT.md\`."
+            echo ""
+            echo "## 1. O que este repositório é"
+            echo ""
+            sed -n '1,200p' .github/agents/FOUNDATION.md
+            echo ""
+            echo "## 2. Invariantes (de .planning/PROJECT.md)"
+            echo ""
+            sed -n '/^## INVARIANTE/,/^## Como isto se aplica/p' .planning/PROJECT.md | head -n 120
+            echo ""
+            echo "## 3. Contrato medido (pkg/auth/osscontract.json)"
+            echo ""
+            echo '```json'
+            head -c 4000 pkg/auth/osscontract.json
+            echo '```'
+          } > "$OUT"
+          {
+            echo "## Foundation publicada"
+            echo ""
+            echo "| Item | Valor |"
+            echo "|---|---|"
+            echo "| Commit | \`${GITHUB_SHA:0:7}\` |"
+            echo "| Digest | \`$(sha256sum "$OUT" | cut -d' ' -f1)\` |"
+            echo "| Linhas | $(wc -l < "$OUT") |"
+            echo ""
+            echo "O repositório é **client**. O servidor é **harness/harness**."
+            echo "Detalhes no artefato \`foundation\` desta execução (90 dias)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundation
+          path: foundation.md
+          retention-days: 90
+          if-no-files-found: error

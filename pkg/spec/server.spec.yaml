@@ -25,7 +25,7 @@ help_text: |
   Two ways to run the server, detected in this order:
 
   - **Docker** (recommended): the official `harness/harness` image.
-  - **Binary**: an already-built `./gitness`, or `GITNESS_BIN=/path/to/gitness`.
+  - **Binary**: an already-built Harness server, or `HARNESS_SERVER_BIN=/path/to/harness-server`.
 
   The server is *not* embedded in this binary: it is a separate product with its
   own release cycle.
@@ -68,8 +68,8 @@ commands:
       Starts the free, open-source Harness server on this machine.
 
       Prefers Docker (official harness/harness image). Falls back to a local
-      gitness binary when Docker is unavailable — set GITNESS_BIN or build
-      ./gitness from github.com/harness/harness.
+      Harness server binary when Docker is unavailable — set HARNESS_SERVER_BIN
+      or build one from github.com/harness/harness.
 
       Waits until /api/v1/user answers 401 (the API is up and asking for auth),
       which is the only reliable readiness signal: the server answers every

@@ -31,7 +31,7 @@ func TestOrDefault(t *testing.T) {
 // test documents the contract without invoking the network.
 func TestRuntimeDetectionIsSafeWithoutTools(t *testing.T) {
 	rt := detectRuntime()
-	// Either finds docker/gitness on PATH or reports "no runtime"; never panics.
+	// Either finds a runtime on PATH or reports "no runtime"; never panics.
 	if rt.kind != "" && rt.kind != "docker" && rt.kind != "binary" {
 		t.Fatalf("unexpected runtime kind %q", rt.kind)
 	}
