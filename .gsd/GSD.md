@@ -116,6 +116,22 @@ Quando estiver em dúvida sobre onde uma responsabilidade mora:
 | Persistir estado entre execuções? | Volume do container, não memória do CLI. |
 | O servidor não tem o espaço/repo esperado? | O CLI recria o espaço; o resto é contrato (`osscontract.json`). |
 
+## §9 Idiomas: onde o português pode e onde não pode
+
+O linter do CI roda `misspell`, que **não entende português**. Ele lê
+`persistente` como erro de `persistence` e quebra o build.
+
+| Onde | Idioma | Por quê |
+|---|---|---|
+| Código Go (identificadores, strings de `fmt.Printf`, mensagens de erro) | **inglês** | `misspell` roda em CI e não negocia |
+| Comentários em Go | inglês | mesma regra, e o arquivo fica coerente |
+| Documentos (`.planning/**`, `.gsd/**`, `docs/**`, `*.md`) | português | é onde a comunicação com o dono do projeto vive |
+| Mensagens de commit | inglês | histórico do repositório |
+
+Regra de bolso: se o texto pode ser lido por uma ferramenta de análise
+(linter, compilador, teste), é inglês. Se é lido por uma pessoa em documento,
+é português.
+
 ## §10 CI/CD incremental e contrato executável
 
 Regra derivada da auditoria de 2026-12-08 (`.planning/CI-CONTRACT-AUDIT.md`):

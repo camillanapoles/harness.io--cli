@@ -123,7 +123,7 @@ Or point the CLI at an already-running server:
 		// in .planning/PROJECT.md: state must outlive the process.
 		if dataDir == "" {
 			dataDir = defaultDataDirFunc()
-			fmt.Printf("Sem --data: usando o volume persistente %s (o estado sobrevive ao restart)\n", dataDir)
+			fmt.Printf("Sem --data: usando o volume %s (o estado sobrevive ao restart)\n", dataDir)
 		}
 		abs, absErr := filepath.Abs(dataDir)
 		if absErr != nil {
