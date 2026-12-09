@@ -170,13 +170,18 @@ jobs:
           git config user.name E2E
           echo "conteúdo criado pelo e2e" > e2e-file.txt
           git add e2e-file.txt
-          git commit -q -m "commit criado pelo e2e"
 
           # A brand-new OSS repository has no commits and therefore no branches:
           # "git clone" says "You appear to have cloned an empty repository".
-          # The default branch is whatever the first push creates, so main must
-          # exist before a PR can target it — create_pr answered
+          # The default branch is whatever the first push creates, so main has to
+          # be created and pushed before a PR can target it — create_pr answered
           # 'branch "main" does not exist in the repository'.
+          #
+          # The commit is the ROOT commit and goes onto main; the feature branch
+          # is cut afterwards and carries one commit of its own. Doing it the
+          # other way round produced 'The source branch doesn't contain any new
+          # commits', because e2e-branch and main pointed at the same root.
+          git commit -q -m "commit inicial do e2e"
           git checkout -q -b main
           BASIC=$(printf 'e2e:%s' "$OSS_PAT" | base64 -w0)
           GIT_CONFIG_COUNT=1 \
@@ -189,6 +194,9 @@ jobs:
           [ $MAIN_RC -ne 0 ] && FAILED=1
 
           git checkout -q -b e2e-branch
+          echo "segundo commit, exclusivo da branch" > e2e-branch-file.txt
+          git add e2e-branch-file.txt
+          git commit -q -m "commit exclusivo da e2e-branch"
 
           # Same credential mechanism as the main push above; kept inline so a
           # future reader does not have to chase a variable defined 20 lines up.
