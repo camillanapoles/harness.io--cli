@@ -192,70 +192,45 @@ jobs:
       # "passed in CI" cannot drift. It lives in this job rather than its own
       # because setup-go is already paid for here — a second job meant a second
       # toolchain install for the same three checks.
-      - name: gofmt + vet + build (scripts/preflight.sh)
+      # One step, one script, one artifact. This used to be three steps (run,
+      # publish verdict, upload) for a five-second check, and the reporting
+      # steps between them were what broke twice — a reporter failing changed a
+      # passing gate into a red job. The report now cannot fail: every command is
+      # guarded, the step ends in a deliberate exit that reflects only the gate.
+      - name: Preflight (gofmt + vet + build, fail-fast)
         id: preflight
-        run: |
-          # tee writes the log AS the script runs, so the file exists even if the
-          # script dies. Capturing only at the end lost the output twice.
-          set +e
-          # NO_CACHE=1 forces go clean -cache. The CI cache is restored by
-          # prefix, so it can match a build from a different tree; a gate that
-          # reads stale objects is worse than a slow one.
-          NO_CACHE=1 ./scripts/preflight.sh 2>&1 | tee preflight.log
-          RC=${PIPESTATUS[0]}
-          OUT=$(cat preflight.log)
-          # The job log endpoint answers EOF in this repository, so the definitive
-          # copy of the output is written to a file and uploaded below. Everything
-          # else is a best-effort convenience.
-          if [ $RC -ne 0 ]; then
-            while IFS= read -r line; do
-              [ -n "$line" ] || continue
-              MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
-              echo "::error title=preflight::${MSG}"
-            done < <(printf '%s\n' "$OUT" | grep -E 'not gofmt-clean|FAILED|^    [a-zA-Z0-9_./-]+\.go|\.go:' | head -n 20)
-          fi
-          exit $RC
-
-      # The blob storage that serves both job logs and artifact downloads answers
-      # EOF here, so neither the log nor the artifact body is retrievable. The
-      # one thing that does come back through the API is the artifact NAME and
-      # its size — so the preflight verdict is encoded in the name itself. That
-      # is crude, and it is the only channel that has worked.
-      # Reporting must never be what breaks the build. Every command here is
-      # guarded and the step cannot fail: the previous version did, because a
-      # grep that matched nothing returned 1 under `bash -e` — so a passing
-      # preflight was reported as a red job by the code that was supposed to
-      # describe it.
-      - name: Publish preflight verdict as the artifact name
-        if: always()
-        continue-on-error: true
         shell: bash
         run: |
           set +e +o pipefail
-          # The script prints FIRST_FAILURE=<step> on stderr when it stops, so the
-          # name reports the CAUSE, not whichever step happened to run last.
-          # Reading the last "ok" line is what made an earlier run say
-          # "gobuild_ok" while the job was red.
-          # The offending file name is the single most useful token here, so it
-          # goes into the artifact name when gofmt is what failed.
-          GFILE=$(grep -aoE 'GOFMT_FILES=.*' preflight.log 2>/dev/null | head -1 | cut -d= -f2- | tr '/.' '__' | tr -cd 'a-zA-Z0-9_-' | head -c 40)
+          # tee writes the log AS the script runs, so the file exists even if the
+          # script dies. Capturing only at the end lost the output twice.
+          ./scripts/preflight.sh 2>&1 | tee preflight.log
+          RC=${PIPESTATUS[0]}
+
+          # The blob storage behind both job logs and artifact downloads answers
+          # EOF here, so the artifact NAME is the only reliable channel. It
+          # carries the verdict: preflight-<firstFailure|lastStep>_<ok|FAILED>.
+          FIRST=$(grep -aoE 'FIRST_FAILURE=.*' preflight.log | head -1 | cut -d= -f2-)
+          GFILE=$(grep -aoE 'GOFMT_FILES=.*' preflight.log | head -1 | cut -d= -f2- | tr '/.' '__' | tr -cd 'a-zA-Z0-9_-' | head -c 40)
           if [ -n "$GFILE" ]; then
-            echo "PREFLIGHT_VERDICT=gofmt_${GFILE}" >> "$GITHUB_ENV" || true
-            echo "::error title=gofmt offending file::${GFILE}"
-            exit 0
-          fi
-          FIRST=$(grep -aoE 'FIRST_FAILURE=.*' preflight.log 2>/dev/null | head -1 | cut -d= -f2-)
-          if [ -n "$FIRST" ]; then
-            VERDICT=FAILED
-            STEP=$(printf '%s' "$FIRST" | tr -cd 'a-zA-Z0-9' | head -c 16)
+            NAME="gofmt_${GFILE}"
+          elif [ -n "$FIRST" ]; then
+            NAME="$(printf '%s' "$FIRST" | tr -cd 'a-zA-Z0-9')_FAILED"
           else
-            VERDICT=ok
-            STEP=$(sed -e 's/\x1b\[[0-9;]*m//g' preflight.log 2>/dev/null | grep -aE '==> ' | tail -1 | sed -e 's/[^a-zA-Z0-9]//g' | head -c 16)
+            LAST=$(sed -e 's/\x1b\[[0-9;]*m//g' preflight.log | grep -aE '==> ' | tail -1 | sed -e 's/[^a-zA-Z0-9]//g')
+            [ -n "$LAST" ] || LAST=unknown
+            NAME="${LAST}_ok"
           fi
-          [ -n "$STEP" ] || STEP=unknown
-          echo "PREFLIGHT_VERDICT=${STEP}_${VERDICT}" >> "$GITHUB_ENV" || true
-          echo "::notice title=preflight verdict::step=$STEP result=$VERDICT"
-          exit 0
+          echo "PREFLIGHT_VERDICT=$NAME" >> "$GITHUB_ENV"
+
+          if [ "$RC" -ne 0 ]; then
+            # Name the concrete lines. "preflight failed" alone is what made four
+            # earlier failures undiagnosable.
+            grep -aE 'not gofmt-clean|^    [a-zA-Z0-9_./-]+\.go|FIRST_FAILURE|^\.go:' preflight.log | head -n 15 | while IFS= read -r line; do
+              echo "::error title=preflight::$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')"
+            done
+          fi
+          exit "$RC"
 
       - name: Upload preflight output
         if: always()

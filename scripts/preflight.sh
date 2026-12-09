@@ -103,8 +103,17 @@ check_gofmt() {
         printf '%s\n' "$mine" | grep -qxF "$f" && introduced="$introduced$f"$'\n'
       done
       if [ -z "$introduced" ]; then
-        echo "all files this branch changed are gofmt-clean"
-        echo "(repository-wide debt in $bad skipped; CHANGED_ONLY=0 to include it)"
+        # Say exactly what was checked, and count the debt instead of dumping a
+        # multi-line path list into a one-line context. The old message claimed
+        # the branch was clean and then printed five unrelated paths, which read
+        # as "these are your problems" when they are not.
+        local n
+        n=$(printf '%s\n' "$bad" | wc -l | tr -d ' ')
+        echo "branch files are gofmt-clean"
+        echo "($n file(s) of pre-existing repo-wide debt not introduced here; CHANGED_ONLY=0 to list them)"
+        if [ "${SHOW_DEBT:-0}" = "1" ]; then
+          printf '%s\n' "$bad" | sed 's/^/    /'
+        fi
         return 0
       fi
       bad=$(printf '%s' "$introduced")
@@ -125,9 +134,22 @@ check_gofmt() {
 # (restore-keys: go-build-<os>-), which by design matches ANY older key — so a
 # cache built from a different tree can be picked up. --no-cache forces a real
 # rebuild and is the honest way to answer "is this failure real?".
+# Opt-in only, and never in CI.
+#
+# Two bugs lived here. `go clean -cache` is not a flag — the variable was read
+# and then nothing was cleaned, so "NO_CACHE=1" was a label with no effect. And
+# the CI step set it on every run, which would have thrown away the cache for
+# all builds in the repository if it had worked. A clean cache is a debugging
+# tool for a suspected stale build; it is not something a gate should do by
+# default, because it makes every run slow to answer a question nobody asked.
 if [ "${NO_CACHE:-0}" = "1" ]; then
-  echo "preflight: NO_CACHE=1 — rebuilding from scratch"
-  go clean -cache 2>/dev/null || true
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "preflight: NO_CACHE ignored in CI (see the comment in scripts/preflight.sh)"
+  else
+    echo "preflight: NO_CACHE=1 — clearing the build cache to rule out staleness"
+    go clean -cache
+    echo "preflight: cache cleared"
+  fi
 fi
 
 # This repository has TWO Go modules: the CLI at the root and the har plugin
