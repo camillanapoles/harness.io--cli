@@ -73,9 +73,14 @@ jobs:
 
       - name: Log in with --flavor oss
         run: |
-          ./bin/harness auth login --api-url http://localhost:3000 \
-            --api-token "$OSS_PAT" --flavor oss --overwrite
-          echo "::notice title=Login OSS::ok"
+          set +e
+          OUT=$(./bin/harness auth login --api-url http://localhost:3000 \
+            --api-token "$OSS_PAT" --flavor oss --overwrite 2>&1)
+          RC=$?
+          echo "$OUT"
+          MSG=$(echo "$OUT" | tr '\n' '~' | tr -d '%' | head -c 500)
+          echo "::notice title=Login rc=$RC::$MSG"
+          exit $RC
 
       - name: Run code commands against OSS
         run: |
