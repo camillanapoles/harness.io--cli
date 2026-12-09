@@ -6,6 +6,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -26,6 +27,17 @@ var allowedGitnessMentions = []string{
 	"cmd/gitness",
 	"GITNESS_BIN",
 }
+
+// The server reads its configuration from GITNESS_* environment variables and
+// does not accept a HARNESS_ prefix (measured in harness/harness
+// types/config.go: envconfig tags are literal). Quoting `GITNESS_REDIS_ENDPOINT`
+// is therefore not "using the old name for the server" — it is the only way to
+// configure the server at all, and renaming it would silently do nothing.
+//
+// So the distinction is: GITNESS_ as an environment-variable PREFIX is a fact
+// about the server's interface. GITNESS as the NAME of the server is forbidden.
+// The regex is what keeps those apart, because a substring list cannot.
+var allowedGitnessEnvVar = regexp.MustCompile(`GITNESS_[A-Z0-9_]+`)
 
 // rejectionMarkers mark a line as EXPLAINING the distinction rather than using
 // the old name as if it were the server. A guard that forbids the word outright
@@ -131,12 +143,31 @@ func TestNaming_GuardStillDiscriminates(t *testing.T) {
 	if isNamingViolation(allowedPath) {
 		t.Fatalf("guard rejected the in-server path: %q", allowedPath)
 	}
+
+	// The server only reads GITNESS_* variables. Citing one is configuration,
+	// not naming, and must never fail the build.
+	envVar := `      GITNESS_REDIS_ENDPOINT: redis:6379`
+	if isNamingViolation(envVar) {
+		t.Fatalf("guard rejected a configuration variable: %q", envVar)
+	}
+	envVarProse := `// GITNESS_EVENTS_MODE default e inmemory`
+	if isNamingViolation(envVarProse) {
+		t.Fatalf("guard rejected a configuration variable in prose: %q", envVarProse)
+	}
+
+	// But prose that makes it the server's NAME is still a violation.
+	stillWrong := `The gitness server runs on port 3000.`
+	if !isNamingViolation(stillWrong) {
+		t.Fatalf("guard accepted naming prose as if it were configuration: %q", stillWrong)
+	}
 }
 
 // isNamingViolation reports whether one line presents the old name as the
 // server. Shared by the walk and by the self-test above, so the rule that is
 // asserted and the rule that is applied cannot diverge.
 func isNamingViolation(line string) bool {
+	// Configuration prefixes are not a naming claim: remove them first.
+	line = allowedGitnessEnvVar.ReplaceAllString(line, "<env>")
 	if !strings.Contains(strings.ToLower(line), "gitness") {
 		return false
 	}

@@ -37,10 +37,28 @@ projeto chamado "gitness" que possa ser confundido com ele.
 | "importe github.com/harness/gitness no CLI" | **Não.** Este CLI não importa nada do servidor. Zero ocorrências em nossos `go.mod`. |
 | "o binário do servidor é gitness" | No nosso vocabulário é `harness-server`. A única menção legítima a `gitness` é o caminho `./cmd/gitness` **dentro** do repositório do servidor. |
 
-**Regra:** em código, docs, specs, workflows, variáveis de ambiente e mensagens,
-o nome é `harness/harness`; o binário construído é `harness-server`
-(`HARNESS_SERVER_BIN`). Escrever `gitness` como se fosse o servidor é o mesmo
-erro de fundação que dizer que este repo tem servidor.
+**Regra:** em código, docs, specs, workflows e mensagens, o nome é
+`harness/harness`; o binário construído é `harness-server`
+(`HARNESS_SERVER_BIN`). Escrever o nome antigo como se fosse o servidor é o
+mesmo erro de fundação que dizer que este repo tem servidor.
+
+**Uma exceção, e ela não é negociável:** o servidor lê sua configuração de
+variáveis de ambiente com prefixo `GITNESS_` — medido em
+`harness/harness/types/config.go`, onde as tags `envconfig` são literais e não
+existe prefixo `HARNESS_`. Citar `GITNESS_REDIS_ENDPOINT` não é "usar o nome
+antigo do servidor": é a **única** forma de configurá-lo. Renomear essas
+variáveis faria o servidor ignorá-las em silêncio, que é pior que o nome errado.
+
+| Contexto | Correto | Errado |
+|---|---|---|
+| Nome do repositório/servidor | `harness/harness` | "gitness" |
+| Binário que construímos | `harness-server` | "gitness" |
+| Variável de ambiente do servidor | `GITNESS_REDIS_ENDPOINT` | nada — é o nome real |
+| Caminho dentro do servidor | `./cmd/gitness` | nada — é o caminho real |
+
+O guard (`modules/server/naming_test.go`) aplica exatamente esta distinção: ele
+apaga os prefixos `GITNESS_*` antes de julgar a linha, e falha se a linha
+chamar o servidor pelo nome antigo.
 
 **Isso não pode mais ocorrer.** Um teste-guarda verifica que nenhum arquivo
 versionado apresente `gitness` como nome do servidor (ver
