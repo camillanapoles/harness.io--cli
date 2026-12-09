@@ -1083,7 +1083,7 @@ func (r *Registry) bindWorkflowCmd(cmd *cobra.Command, cs *spec.CommandSpec, fn 
 			}
 		}
 		if f.Hidden {
-			cmd.Flags().MarkHidden(f.Name) //nolint:errcheck
+			_ = cmd.Flags().MarkHidden(f.Name) //nolint:errcheck
 		}
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -1151,7 +1151,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	registerMutationFlags(cmd, cs)
 	if ep.FileBody == spec.FileBodyRequired {
 		addFlag(cmd.Flags(), specFile)
-		cmd.MarkFlagRequired("file")
+		_ = cmd.MarkFlagRequired("file")
 	} else if ep.FileBody == spec.FileBodyOptional {
 		addFlag(cmd.Flags(), specFile)
 	}
@@ -1170,8 +1170,8 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	if ep.Paging != nil {
 		addFlags(cmd.Flags(), specOffset, specLimit, specAll, specCount)
 		if !ep.Paging.IsCountable() {
-			cmd.Flags().MarkHidden("all")
-			cmd.Flags().MarkHidden("count")
+			_ = cmd.Flags().MarkHidden("all")
+			_ = cmd.Flags().MarkHidden("count")
 		}
 	}
 	if cs.VerbHandler == VerbList && ep.Paging != nil {
@@ -1197,7 +1197,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 			}
 		}
 		if f.Hidden {
-			cmd.Flags().MarkHidden(f.Name)
+			_ = cmd.Flags().MarkHidden(f.Name)
 		}
 	}
 }

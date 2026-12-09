@@ -268,7 +268,7 @@ func (r *Registry) wireFlagCompletions(cmd *cobra.Command, cs *spec.CommandSpec)
 func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, f spec.Flag) {
 	if len(f.CompletionValues) > 0 {
 		values := f.CompletionValues
-		cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return values, cobra.ShellCompDirectiveNoFileComp
 		})
 		return
@@ -278,13 +278,13 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 		completionFn := r.flagCompletionFns[f.CompletionFn]
 		if completionFn == nil {
 			if cs.External {
-				cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+				_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 					return execPluginCompletion(r, cs.Module)
 				})
 			}
 			return
 		}
-		cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			profileFlag, _ := cmd.Flags().GetString("profile")
 			orgFlag, _ := cmd.Flags().GetString("org")
 			projectFlag, _ := cmd.Flags().GetString("project")
@@ -303,7 +303,7 @@ func (r *Registry) wireFlagCompletion(cmd *cobra.Command, cs *spec.CommandSpec, 
 	}
 
 	if cs.External {
-		cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc(f.Name, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return execPluginCompletion(r, cs.Module)
 		})
 		return
