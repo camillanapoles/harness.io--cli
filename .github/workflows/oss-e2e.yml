@@ -37,6 +37,7 @@ jobs:
         run: ./bin/harness get server:status || true
 
       - name: Start OSS via the CLI
+        shell: bash
         run: |
           set -o pipefail
           ./bin/harness execute server:start --port 3000 --data /tmp/oss-data 2>&1 | tee start.log
