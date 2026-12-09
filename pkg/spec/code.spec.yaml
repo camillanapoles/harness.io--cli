@@ -846,7 +846,13 @@ commands:
   - command: create repository
     verb: create
     noun: repository
-    short: "Create a new repository: harness create repository <id> --set description=..."
+    short: "Create a new repository: harness create repository <id> [--set description=...] [--set is_public=true]"
+    long: |
+      Creates a repository. The positional id becomes the repository identifier
+      (create_body_init), so it is not a --set field: describe it with
+      --set description=…, --set is_public=true, --set default_branch=… .
+      In fork mode `harness create repository:fork` takes the *fork's* identifier
+      via --set identifier=<new_id> because the positional id is the upstream repo.
     handler_type: endpoint
     flags_builtin:
       set: true

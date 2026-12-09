@@ -94,10 +94,11 @@ jobs:
           }
           run ./bin/harness auth status
           run ./bin/harness list repository
-          run ./bin/harness create repository --set identifier=e2e-repo
+          run ./bin/harness create repository e2e-repo --set description="repo criado pelo e2e"
           run ./bin/harness list repository
           run ./bin/harness get repository e2e-repo
           run ./bin/harness list branch e2e-repo
+          run ./bin/harness create repository:fork e2e-repo --set identifier=e2e-fork parent_ref=rt
           run ./bin/harness list pipeline
           exit 0
 

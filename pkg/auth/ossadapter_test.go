@@ -127,3 +127,14 @@ func TestValidateAPIURLForFlavor(t *testing.T) {
 		})
 	}
 }
+
+// Some specs declare paths without the leading slash ("v1/orgs/...").
+// The rejection must still fire, with the same actionable reason.
+func TestToOSSPathRejectsRelativeCloudPaths(t *testing.T) {
+	for _, path := range []string{"v1/orgs/o/projects/p/pipelines", "ng/api/accounts/x"} {
+		got := ToOSSPath(path)
+		if got.Supported {
+			t.Fatalf("ToOSSPath(%q) should be rejected on OSS", path)
+		}
+	}
+}

@@ -102,8 +102,11 @@ func ToOSSPath(cloudPath string) OSSPathResult {
 	}
 
 	// 3. Known Cloud-only surface: name the reason.
+	// Some specs declare paths without the leading slash (e.g. "v1/orgs/..."),
+	// so the prefix list is checked against both forms.
+	stripped := strings.TrimPrefix(p, "/")
 	for _, prefix := range cloudOnlyPrefixes {
-		if strings.HasPrefix(p, prefix) {
+		if strings.HasPrefix(p, prefix) || strings.HasPrefix("/"+stripped, prefix) {
 			return OSSPathResult{Path: p, Supported: false, Reason: cloudOnlyReason}
 		}
 	}
