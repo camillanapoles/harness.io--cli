@@ -59,22 +59,31 @@ jobs:
 
       - name: Probe contract
         run: |
-          A() { curl -s -o /tmp/b -w '%{http_code}' -H "Authorization: Bearer $PAT" "http://localhost:3000$1"; echo " $1"; head -c 300 /tmp/b; echo; }
-          echo "===== GET /api/v1/user ====="; A /api/v1/user
-          echo "===== GET /api/v1/user/memberships ====="; A /api/v1/user/memberships
-          echo "===== GET /api/v1/spaces ====="; A /api/v1/spaces
-          echo "===== GET /api/v1/spaces/default ====="; A /api/v1/spaces/default
-          echo "===== GET /api/v1/spaces/default/repos ====="; A /api/v1/spaces/default/repos
-          echo "===== POST /api/v1/spaces (create probe-space) ====="
-          curl -s -o /tmp/b -w '%{http_code}\n' -X POST -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
-            -d '{"identifier":"probe-space","description":"probe"}' http://localhost:3000/api/v1/spaces; head -c 300 /tmp/b; echo
-          echo "===== GET /api/v1/spaces/probe-space/repos ====="; A /api/v1/spaces/probe-space/repos
-          echo "===== POST /api/v1/repos (create in probe-space) ====="
-          curl -s -o /tmp/b -w '%{http_code}\n' -X POST -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' \
-            -d '{"parent_ref":"probe-space","identifier":"probe-repo","description":"x"}' http://localhost:3000/api/v1/repos; head -c 300 /tmp/b; echo
-          echo "===== GET /api/v1/spaces/probe-space/repos (again) ====="; A /api/v1/spaces/probe-space/repos
-          echo "===== GET /api/v1/repos/probe-space/probe-repo ====="; A /api/v1/repos/probe-space/probe-repo
-          echo "===== GET /api/v1/repos/probe-space/probe-repo/branches ====="; A /api/v1/repos/probe-space/probe-repo/branches
+          # One annotation per probe: the log service has been returning EOF in
+          # this environment, and annotations are the durable channel.
+          N=0
+          probe() {
+            local label="$1" method="$2" path="$3" data="$4"
+            N=$((N+1))
+            local args=(-s -o /tmp/b -w '%{http_code}' -X "$method" -H "Authorization: Bearer $PAT")
+            [ -n "$data" ] && args+=(-H 'Content-Type: application/json' -d "$data")
+            local code
+            code=$(curl "${args[@]}" "http://localhost:3000$path")
+            local body
+            body=$(head -c 400 /tmp/b | tr '\n' ' ' | tr -d '\r')
+            echo "::notice title=P$N $method $path::HTTP $code :: $body"
+          }
+          probe "user"            GET  /api/v1/user                          ""
+          probe "memberships"     GET  /api/v1/user/memberships               ""
+          probe "spaces-list"     GET  /api/v1/spaces                        ""
+          probe "space-default"   GET  /api/v1/spaces/default                ""
+          probe "default-repos"   GET  /api/v1/spaces/default/repos          ""
+          probe "create-space"    POST /api/v1/spaces                        '{"identifier":"probe-space","description":"probe"}'
+          probe "probe-repos"     GET  /api/v1/spaces/probe-space/repos      ""
+          probe "create-repo"     POST /api/v1/repos                         '{"parent_ref":"probe-space","identifier":"probe-repo","description":"x"}'
+          probe "probe-repos-2"   GET  /api/v1/spaces/probe-space/repos      ""
+          probe "repo-find"       GET  /api/v1/repos/probe-space/probe-repo  ""
+          probe "repo-branches"   GET  /api/v1/repos/probe-space/probe-repo/branches ""
 
       - name: Emit findings as annotations
         if: always()

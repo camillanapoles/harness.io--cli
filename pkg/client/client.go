@@ -170,6 +170,12 @@ type Client struct {
 	// request made by this Client. Set by callers that build requests via the
 	// Get/Post/Put/Delete/etc. shorthand methods, which don't accept per-request options.
 	NoAccountID bool
+
+	// spaceCache memoizes the Harness Open Source space discovered from
+	// GET /api/v1/user/memberships. One CLI invocation makes many requests; the
+	// membership list cannot change mid-invocation in any way that matters, so it
+	// is fetched at most once per client (and never when --space was given).
+	spaceCache string
 }
 
 // New creates a Client from a command context.
@@ -405,6 +411,75 @@ func decodeMultiParam(v string) ([]string, bool) {
 }
 
 // buildRequest prepares an authenticated *http.Request from r, including token refresh.
+// resolveOSSSpace returns the Harness Open Source space to use for repo-scoped
+// requests, discovering it from the server when the profile does not name one.
+//
+// An explicit space (auth login --flavor oss --space X) is authoritative and
+// costs no request. Otherwise GET /api/v1/user/memberships tells us which spaces
+// this principal belongs to, and auth.PickOSSSpace selects one deterministically.
+// The result is memoized: a single command issues many requests and must not ask
+// the server the same question repeatedly (the "cache and recovery" requirement).
+//
+// Discovery failure is never fatal. It falls back to auth.DefaultOSSSpace so that
+// a server that predates the memberships endpoint still gets a real request, whose
+// error message will be more informative than a CLI-side refusal.
+func (c *Client) resolveOSSSpace() string {
+	if s := strings.TrimSpace(c.resolved.Space); s != "" {
+		return s
+	}
+	if c.spaceCache != "" {
+		return c.spaceCache
+	}
+
+	space := ""
+	if body, ok := c.fetchOSSMemberships(); ok {
+		picked := auth.PickOSSSpace(body, "", c.resolved.UserID)
+		if picked.Identifier != "" {
+			space = picked.Identifier
+			hlog.Debug("oss space discovered", "space", space, "reason", picked.Reason)
+		} else {
+			hlog.Debug("oss space discovery inconclusive", "reason", picked.Reason)
+		}
+	}
+	if space == "" {
+		space = auth.DefaultOSSSpace
+	}
+	c.spaceCache = space
+	return space
+}
+
+// fetchOSSMemberships GETs /api/v1/user/memberships once, bypassing buildRequest so
+// that discovery cannot recurse into the URL translation that calls it.
+func (c *Client) fetchOSSMemberships() ([]byte, bool) {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, "/api/v1/user/memberships"))
+	if err != nil {
+		return nil, false
+	}
+	ctx := c.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, false
+	}
+	auth.SetAuthHeader(req, c.resolved)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, false
+	}
+	return body, true
+}
+
 func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	// A previewed write must not refresh SSO credentials as a side effect.
 	if c.previewOut == nil || isSafeMethod(r.Method) {
@@ -418,10 +493,7 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	ossFlavor := auth.IsOSSFlavor(c.resolved.Flavor)
 	reqPath := r.Path
 	if ossFlavor {
-		space := c.resolved.Space
-		if space == "" {
-			space = auth.DefaultOSSSpace
-		}
+		space := c.resolveOSSSpace()
 		tr := auth.ToOSSPathInSpace(r.Path, space)
 		if !tr.Supported {
 			return nil, nil, auth.OSSUnsupportedError(r.Method, r.Path, tr.Reason)
@@ -462,11 +534,7 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	if ossFlavor && r.Method == "POST" && reqPath == "/api/v1/repos" {
 		if m, ok := body.(map[string]any); ok {
 			if _, exists := m["parent_ref"]; !exists {
-				space := c.resolved.Space
-				if space == "" {
-					space = auth.DefaultOSSSpace
-				}
-				m["parent_ref"] = space
+				m["parent_ref"] = c.resolveOSSSpace()
 			}
 		}
 	}
