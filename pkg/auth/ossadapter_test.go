@@ -103,3 +103,27 @@ func TestOSSUnsupportedErrorIsActionable(t *testing.T) {
 		t.Errorf("error too long (%d newlines); keep it one actionable block:\n%s", strings.Count(msg, "\n"), msg)
 	}
 }
+
+func TestValidateAPIURLForFlavor(t *testing.T) {
+	tests := []struct {
+		name    string
+		url     string
+		flavor  string
+		wantErr bool
+	}{
+		{"cloud https ok", "https://app.harness.io", "", false},
+		{"cloud http rejected", "http://localhost:3000", "", true},
+		{"oss http localhost ok", "http://localhost:3000", "oss", false},
+		{"oss https ok", "https://harness.example.com", "oss", false},
+		{"oss garbage rejected", "not-a-url", "oss", true},
+		{"no host rejected", "https://", "oss", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateAPIURLForFlavor(tc.url, tc.flavor)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ValidateAPIURLForFlavor(%q, %q) err=%v, wantErr=%v", tc.url, tc.flavor, err, tc.wantErr)
+			}
+		})
+	}
+}

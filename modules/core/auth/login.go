@@ -164,7 +164,7 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 				apiURL = defaultAPIURL
 			} else {
 				apiURL = auth.NormalizeAPIURL(apiURL)
-				if err := auth.ValidateAPIURL(apiURL); err != nil {
+				if err := auth.ValidateAPIURLForFlavor(apiURL, flavor); err != nil {
 					return err
 				}
 			}
@@ -176,7 +176,7 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 				apiURL = defaultAPIURL
 			} else {
 				apiURL = auth.NormalizeAPIURL(apiURL)
-				if err := auth.ValidateAPIURL(apiURL); err != nil {
+				if err := auth.ValidateAPIURLForFlavor(apiURL, flavor); err != nil {
 					return err
 				}
 			}

@@ -460,11 +460,30 @@ func NormalizeAPIURL(s string) string {
 // ValidateAPIURL returns an error if apiURL is not a well-formed https:// URL with a host.
 // It no longer restricts the host to *.harness.io, so vanity and on-prem domains are accepted.
 func ValidateAPIURL(apiURL string) error {
+	return validateAPIURL(apiURL, false)
+}
+
+// ValidateAPIURLForFlavor applies the URL rules for a server family.
+//
+// Cloud requires https: credentials cross the public internet. Harness Open
+// Source is self-hosted and a local instance is normally plain http on
+// localhost, so flavor oss accepts http too.
+func ValidateAPIURLForFlavor(apiURL, flavor string) error {
+	return validateAPIURL(apiURL, IsOSSFlavor(flavor))
+}
+
+func validateAPIURL(apiURL string, allowHTTP bool) error {
 	u, err := url.Parse(apiURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Host == "" {
 		return fmt.Errorf("%q is not a valid URL — expected an https:// URL with a host", apiURL)
 	}
-	return nil
+	if u.Scheme == "https" {
+		return nil
+	}
+	if allowHTTP && u.Scheme == "http" {
+		return nil
+	}
+	return fmt.Errorf("%q is not a valid URL — expected an https:// URL with a host", apiURL)
 }
 
 // JoinAPIURL appends path to apiURL, dropping path's first segment when it repeats the last
