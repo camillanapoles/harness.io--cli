@@ -217,6 +217,48 @@ jobs:
           run ./bin/harness list pr e2e-repo
           exit $FAILED
 
+      # REQ-205: fork and fork-sync are the only code operations whose contract
+      # was never exercised against OSS. Both endpoints exist in the server
+      # (app/router/api.go: POST /fork and POST /fork-sync), so the claim is
+      # testable rather than assumed.
+      #
+      # create repository:fork needs parent_ref — the SPACE the fork is created
+      # in, not the upstream repo — and fork-sync needs the upstream branch's
+      # current sha, so the sha is read from the upstream afterwards.
+      - name: Fork a repository and sync it (REQ-205)
+        run: |
+          set +e
+          FAILED=0
+          run() {
+            OUT=$("$@" 2>&1); RC=$?
+            MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
+            echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+            if [ $RC -ne 0 ]; then
+              echo "::error title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+              echo "$OUT" | head -n 10
+              FAILED=1
+            fi
+          }
+
+          run ./bin/harness create repository:fork e2e-repo \
+            --set identifier=e2e-fork --set parent_ref=default
+          run ./bin/harness list repository
+          run ./bin/harness get repository e2e-fork
+
+          # The sha has to be the upstream branch head, so it is read rather than
+          # guessed: a wrong sha is a 400 from the server, not a CLI bug.
+          SHA=$(./bin/harness get branch e2e-repo/main -o json 2>/dev/null \
+            | python3 scripts/extract-branch-sha.py 2>/dev/null)
+          echo "::notice title=upstream sha::${SHA:-<empty>}"
+          if [ -z "$SHA" ]; then
+            echo "::error title=fork-sync::não foi possível ler o sha da branch main do upstream"
+            exit 1
+          fi
+
+          run ./bin/harness execute repository:fork_sync e2e-fork \
+            --set branch=main --set branch_commit_sha="$SHA" --set branch_upstream=main
+          exit $FAILED
+
       # REQ-207 + REQ-203: on an OSS profile a Cloud-only command must fail for
       # the RIGHT reason. Before the adapter it failed with a DNS error or a
       # 404 from a host that does not exist; the requirement is that the CLI
