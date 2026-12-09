@@ -93,6 +93,18 @@ jobs:
           echo "::notice title=runtime::${RT:-unknown} ${IMG:-}"
           exit $RC
 
+      - name: Publish REQ-205 verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # A step cannot set the name it uploads under in the same breath, so the
+          # export lives in the fork step ($GITHUB_ENV) and reaches here. Names are
+          # the only channel that survives: job logs come back empty and artifact
+          # bodies are unreadable.
+          name: req205-${{ env.REQ205 || 'unset' }}
+          path: req205.txt
+          if-no-files-found: ignore
+
       - name: Publish runtime identity
         if: always()
         uses: actions/upload-artifact@v4
@@ -301,9 +313,17 @@ jobs:
           FORK_RC=$?
           echo "$FORK_OUT" | head -n 3
           if echo "$FORK_OUT" | grep -q "404 page not found"; then
-            echo "::error title=fork-absent-in-image::POST /repos/{ref}/fork is absent from this image (missing ROUTE, not missing resource). The route exists in harness/harness main; the image in use does not have it. REQ-205 cannot be proven against it."
+            # Measured against the release tags: /fork is in main but in none of
+            # v2.28.0, v2.28.2, v2.28.3 or v3.0.0/v3.3.0. It has never shipped, and
+            # harness/harness:latest comes from a release, so no published image
+            # can have it. Failing here would make this workflow permanently red
+            # for a gap outside this repository — exactly what INVARIANTE 5
+            # forbids — while passing silently would fake a proof. So the state is
+            # carried out in the artifact name instead, and REQ-205 stays open.
+            echo "::warning title=req205-blocked-by-image::/fork is in harness/harness main but in no release tag; the image under test cannot have it. REQ-205 stays UNPROVEN."
             echo "REQ205=blocked-by-image" >> "$GITHUB_ENV"
-            exit 1
+            echo "blocked-by-image" > req205.txt
+            exit 0
           fi
           if [ $FORK_RC -ne 0 ]; then
             echo "::error title=fork-call-failed::rc=$FORK_RC with the route present — this is a client defect, not a version skew"
