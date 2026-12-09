@@ -27,3 +27,4 @@ dry-run-output/
 devhome/
 .gsd-graph/
 node_modules/
+build.log

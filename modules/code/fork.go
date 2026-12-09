@@ -27,7 +27,7 @@ import (
 // arrives in the URL. The name invites the opposite reading, and the server can
 // only answer with a 400, so the flag is named in the error to make the mistake
 // self-correcting.
-func createForkBody(ctx *cmdctx.Ctx) (any, error) {
+func createForkBodyFn(ctx *cmdctx.Ctx) (any, error) {
 	identifier := ctx.SetArgs["identifier"]
 	if identifier == "" {
 		return nil, fmt.Errorf("--set identifier=<fork_id> is required")
@@ -54,7 +54,7 @@ func createForkBody(ctx *cmdctx.Ctx) (any, error) {
 // branch_commit_sha is the sha the caller believes the *upstream* branch is at;
 // the server rejects an empty one rather than resolving it itself, so it is
 // required here too instead of being defaulted to something wrong.
-func forkSyncBody(ctx *cmdctx.Ctx) (any, error) {
+func forkSyncBodyFn(ctx *cmdctx.Ctx) (any, error) {
 	branch := ctx.SetArgs["branch"]
 	if branch == "" {
 		return nil, fmt.Errorf("--set branch=<branch> is required")
