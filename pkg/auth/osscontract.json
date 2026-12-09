@@ -1,0 +1,131 @@
+{
+  "//": "Contrato HTTP medido do Harness Open Source (harness/harness em Docker).",
+  "//fonte": "github.com/harness/harness, app/api/openapi/*.go + sonda empírica",
+  "//medido_em": "2026-12-08, image harness/harness:latest",
+  "//como": ".github/workflows/oss-compat.yml verifica cada item e falha na divergência",
+  "version": 1,
+  "server": {
+    "image": "harness/harness:latest",
+    "api_root": "/api/v1",
+    "readiness": {
+      "path": "/api/v1/user",
+      "unauthenticated_status": [
+        401,
+        405
+      ],
+      "//": "A SPA do OSS responde 200 para qualquer path desconhecido, então 200 NÃO é prova de prontidão."
+    },
+    "spa_catch_all": {
+      "//": "O frontend do OSS responde 200 text/html para QUALQUER path desconhecido.",
+      "consequence": "HTTP 200 nunca prova que uma API existe; 404 de router ('404 page not found') prova que o path não existe.",
+      "rule": "Para provar existência de endpoint, exija content-type application/json ou um status de erro que a SPA não produz (401/405)."
+    }
+  },
+  "auth": {
+    "register": {
+      "method": "POST",
+      "path": "/api/v1/register",
+      "body": [
+        "uid",
+        "email",
+        "display_name",
+        "password"
+      ],
+      "returns": "access_token"
+    },
+    "login": {
+      "method": "POST",
+      "path": "/api/v1/login",
+      "body": [
+        "login_identifier",
+        "password"
+      ],
+      "returns": "access_token"
+    },
+    "create_pat": {
+      "method": "POST",
+      "path": "/api/v1/user/tokens",
+      "body": [
+        "identifier"
+      ],
+      "auth": "Bearer <access_token>",
+      "returns": "access_token"
+    },
+    "header": "Authorization: Bearer <token>",
+    "//": "Não há Harness-Account, accountIdentifier nem x-api-key no OSS."
+  },
+  "space": {
+    "list_memberships": {
+      "method": "GET",
+      "path": "/api/v1/user/memberships"
+    },
+    "get": {
+      "method": "GET",
+      "path": "/api/v1/spaces/{space_ref}"
+    },
+    "create": {
+      "method": "POST",
+      "path": "/api/v1/spaces",
+      "body": [
+        "identifier",
+        "description"
+      ]
+    },
+    "//bootstrap": "Usuário recém-registrado não pertence a nenhum espaço: memberships = []. É preciso POST /spaces antes de criar repositório.",
+    "//duplicado": "POST /spaces com identifier existente → 409, tratado como sucesso pelo CLI.",
+    "//sem_lista": "GET /api/v1/spaces retorna 405 (lista só existe por parent: /spaces/{ref}/spaces)."
+  },
+  "repo": {
+    "list": {
+      "method": "GET",
+      "path": "/api/v1/spaces/{space}/repos",
+      "returns": "array"
+    },
+    "create": {
+      "method": "POST",
+      "path": "/api/v1/repos",
+      "body": [
+        "parent_ref",
+        "identifier",
+        "default_branch",
+        "description",
+        "is_public",
+        "tags"
+      ],
+      "//": "parent_ref é obrigatório: repositório standalone é rejeitado (400 'Parent space required')."
+    },
+    "find": {
+      "method": "GET",
+      "path": "/api/v1/repos/{space}%2F{repo}",
+      "//": "repo_ref é UM segmento de path com a barra percent-encoded.",
+      "//errado": "/api/v1/repos/{space}/{repo} → '404 page not found' (router miss), não confundir com 404 de objeto inexistente."
+    },
+    "branches": {
+      "method": "GET",
+      "path": "/api/v1/repos/{space}%2F{repo}/branches",
+      "returns": "array"
+    }
+  },
+  "cloud_only": {
+    "//": "Paths que existem só no Harness Cloud e devem ser recusados no OSS.",
+    "prefixes": [
+      "/gateway/",
+      "/ng/",
+      "/pipeline/api",
+      "/ccm/",
+      "/fme/",
+      "/sto/",
+      "/gitops/",
+      "/iacm/",
+      "/scs/",
+      "/adlc/",
+      "/pm/",
+      "/authz/",
+      "/query-service/",
+      "/schema-service/",
+      "/har/",
+      "/audit/"
+    ]
+  },
+  "//insight": "Três erros de depuração neste repositório tiveram a mesma raiz: interpretar 200 como sucesso num servidor que responde 200 a tudo."
+}

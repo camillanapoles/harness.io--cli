@@ -45,6 +45,8 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 	projectID := cmdctx.GetString(ctx.FlagValues, "project")
 	noValidate := cmdctx.GetBool(ctx.FlagValues, "no-validate")
 	sso := cmdctx.GetBool(ctx.FlagValues, "sso")
+	// Server family: empty/cloud keeps Cloud behavior; oss targets Harness Open Source.
+	flavor := cmdctx.GetString(ctx.FlagValues, "flavor")
 
 	const defaultAPIURL = "https://app.harness.io"
 
@@ -162,7 +164,7 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 				apiURL = defaultAPIURL
 			} else {
 				apiURL = auth.NormalizeAPIURL(apiURL)
-				if err := auth.ValidateAPIURL(apiURL); err != nil {
+				if err := auth.ValidateAPIURLForFlavor(apiURL, flavor); err != nil {
 					return err
 				}
 			}
@@ -174,7 +176,7 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 				apiURL = defaultAPIURL
 			} else {
 				apiURL = auth.NormalizeAPIURL(apiURL)
-				if err := auth.ValidateAPIURL(apiURL); err != nil {
+				if err := auth.ValidateAPIURLForFlavor(apiURL, flavor); err != nil {
 					return err
 				}
 			}
@@ -184,14 +186,24 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 			return fmt.Errorf("API token is required")
 		}
 
-		if err := auth.ValidatePATFormat(token); err != nil {
-			return fmt.Errorf("invalid token: %w", err)
-		}
-		tokenAccountID := auth.AccountIDFromToken(token)
-		if accountID == "" {
-			accountID = tokenAccountID
-		} else if accountID != tokenAccountID {
-			return fmt.Errorf("--account %q does not match account ID in token (%q)", accountID, tokenAccountID)
+		// Harness Open Source has its own token shape and no account concept.
+		// A `flavor: oss` profile therefore skips PAT-format and account checks,
+		// but only after the user asked for it explicitly.
+		ossLogin := auth.IsOSSFlavor(flavor)
+
+		if !ossLogin {
+			if err := auth.ValidatePATFormat(token); err != nil {
+				return fmt.Errorf("invalid token: %w", err)
+			}
+			tokenAccountID := auth.AccountIDFromToken(token)
+			if accountID == "" {
+				accountID = tokenAccountID
+			} else if accountID != tokenAccountID {
+				return fmt.Errorf("--account %q does not match account ID in token (%q)", accountID, tokenAccountID)
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "OSS flavor: skipping PAT format and account checks")
+			noValidate = true // the Cloud token/validate endpoint does not exist on OSS
 		}
 
 		if noValidate {
@@ -220,6 +232,8 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 		UserType:         identity.UserType,
 		UserID:           identity.UserID,
 		ServiceAccountID: identity.ServiceAccountID,
+		Flavor:           flavor,
+		Space:            cmdctx.GetString(ctx.FlagValues, "space"),
 	}
 	if err := config.SaveConfig(cfg); err != nil {
 		return fmt.Errorf("saving profile: %w", err)

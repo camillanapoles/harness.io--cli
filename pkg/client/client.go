@@ -120,7 +120,18 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("API error %d: %s", e.Status, e.Msg)
+	// The URL is part of the message, not just of the debug log.
+	//
+	// A 404 from an OSS server is ambiguous by nature: it can mean the object
+	// is missing, that the router does not know the path, or that the path was
+	// assembled differently than intended. Without the URL the user cannot tell
+	// which, and the debug log is not where someone looks first. This repository
+	// spent multiple sessions on exactly that ambiguity.
+	msg := fmt.Sprintf("API error %d: %s", e.Status, e.Msg)
+	if e.Method != "" && e.URL != "" {
+		msg += fmt.Sprintf(" (%s %s)", e.Method, e.URL)
+	}
+	return msg
 }
 
 func redactHeaders(h http.Header) http.Header {
@@ -170,6 +181,12 @@ type Client struct {
 	// request made by this Client. Set by callers that build requests via the
 	// Get/Post/Put/Delete/etc. shorthand methods, which don't accept per-request options.
 	NoAccountID bool
+
+	// spaceCache memoizes the Harness Open Source space discovered from
+	// GET /api/v1/user/memberships. One CLI invocation makes many requests; the
+	// membership list cannot change mid-invocation in any way that matters, so it
+	// is fetched at most once per client (and never when --space was given).
+	spaceCache string
 }
 
 // New creates a Client from a command context.
@@ -405,6 +422,172 @@ func decodeMultiParam(v string) ([]string, bool) {
 }
 
 // buildRequest prepares an authenticated *http.Request from r, including token refresh.
+// resolveOSSSpace returns the Harness Open Source space to use for repo-scoped
+// requests, discovering it from the server when the profile does not name one.
+//
+// An explicit space (auth login --flavor oss --space X) is authoritative and
+// costs no request. Otherwise GET /api/v1/user/memberships tells us which spaces
+// this principal belongs to, and auth.PickOSSSpace selects one deterministically.
+// The result is memoized: a single command issues many requests and must not ask
+// the server the same question repeatedly (the "cache and recovery" requirement).
+//
+// Discovery failure is never fatal. It falls back to auth.DefaultOSSSpace so that
+// a server that predates the memberships endpoint still gets a real request, whose
+// error message will be more informative than a CLI-side refusal.
+func (c *Client) resolveOSSSpace() string {
+	if c.spaceCache != "" {
+		return c.spaceCache
+	}
+
+	// A configured space is authoritative for WHICH space to use, not for
+	// whether it exists. Measured: with a space that was never created, listing
+	// answers 404 {"message":"Not Found"} and creating answers 405 — errors that
+	// look like permission problems and are not. The CLI therefore verifies the
+	// space once and recovers it, so a profile written before the space existed
+	// (or a data directory wiped between runs) does not require manual repair.
+	if s := strings.TrimSpace(c.resolved.Space); s != "" {
+		if c.ossSpaceExists(s) {
+			c.spaceCache = s
+			return s
+		}
+		hlog.Debug("oss configured space missing; creating it", "space", s)
+		if created := c.bootstrapOSSSpaceNamed(s); created != "" {
+			c.spaceCache = created
+			return created
+		}
+		// Recovery failed: still try with the configured value so the server's
+		// own error reaches the user instead of a CLI-side guess.
+		c.spaceCache = s
+		return s
+	}
+
+	space := ""
+	if body, ok := c.fetchOSSMemberships(); ok {
+		picked := auth.PickOSSSpace(body, "", c.resolved.UserID)
+		if picked.Identifier != "" {
+			space = picked.Identifier
+			hlog.Debug("oss space discovered", "space", space, "reason", picked.Reason)
+		} else if auth.ShouldBootstrapSpace(body) {
+			// A fresh OSS user owns no space at all (measured: memberships = []).
+			// Creating one is the recovery step that makes the CLI usable.
+			space = c.bootstrapOSSSpace()
+		} else {
+			hlog.Debug("oss space discovery inconclusive", "reason", picked.Reason)
+		}
+	}
+	if space == "" {
+		space = auth.DefaultOSSSpace
+	}
+	c.spaceCache = space
+	return space
+}
+
+// bootstrapOSSSpace creates the default space for a principal that owns none.
+// Returns the space identifier on success, or "" so the caller falls back.
+func (c *Client) bootstrapOSSSpace() string {
+	return c.bootstrapOSSSpaceNamed(auth.DefaultOSSSpace)
+}
+
+// bootstrapOSSSpaceNamed creates one named space, if the server allows it.
+func (c *Client) bootstrapOSSSpaceNamed(space string) string {
+	body := auth.OSSSpaceCreateBody(space, auth.OSSSpaceBootstrapDescription)
+	status, respBody, err := c.ossPost("/api/v1/spaces", body)
+	if err != nil {
+		hlog.Debug("oss space bootstrap failed", "error", err)
+		return ""
+	}
+	switch auth.ClassifyOSSSpaceCreate(status) {
+	case auth.OSSSpaceCreated:
+		hlog.Debug("oss space created", "space", space)
+		return space
+	case auth.OSSSpaceAlreadyExists:
+		// Someone else created it between our GET and our POST.
+		hlog.Debug("oss space already existed", "space", space)
+		return space
+	default:
+		hlog.Debug("oss space bootstrap rejected",
+			"status", status, "error", auth.OSSSpaceBootstrapError(status, respBody))
+		return ""
+	}
+}
+
+// ossSpaceExists reports whether the server serves GET /api/v1/spaces/{space}.
+func (c *Client) ossSpaceExists(space string) bool {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, "/api/v1/spaces/"+space))
+	if err != nil {
+		return true // do not let a parse bug trigger writes
+	}
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return true
+	}
+	req.Header.Set("Accept", "application/json")
+	c.resolved.SetAuthHeader(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return true // a network failure is not a signal to create spaces
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// Only an explicit 404 proves absence. 401/403/405 mean "exists but this
+	// request is not allowed", which must not authorize a write.
+	return resp.StatusCode != http.StatusNotFound
+}
+
+// ossPost issues a JSON POST that bypasses buildRequest's URL translation, so
+// discovery/bootstrap cannot recurse into the logic that calls it.
+func (c *Client) ossPost(path string, body any) (int, string, error) {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, path))
+	if err != nil {
+		return 0, "", err
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return 0, "", err
+	}
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodPost, u.String(), bytes.NewReader(payload))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	c.resolved.SetAuthHeader(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(raw), nil
+}
+
+// fetchOSSMemberships GETs /api/v1/user/memberships once, bypassing buildRequest so
+// that discovery cannot recurse into the URL translation that calls it.
+func (c *Client) fetchOSSMemberships() ([]byte, bool) {
+	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, "/api/v1/user/memberships"))
+	if err != nil {
+		return nil, false
+	}
+	req, err := http.NewRequestWithContext(c.ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, false
+	}
+	c.resolved.SetAuthHeader(req)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, false
+	}
+	return body, true
+}
+
 func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 	// A previewed write must not refresh SSO credentials as a side effect.
 	if c.previewOut == nil || isSafeMethod(r.Method) {
@@ -413,12 +596,51 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 		}
 	}
 
-	u, err := url.Parse(auth.JoinAPIURL(c.resolved.APIUrl, r.Path))
+	// Harness Open Source serves /api/v1/* only, and has no account concept.
+	// Translate once, here, instead of forking every spec for the second flavor.
+	ossFlavor := auth.IsOSSFlavor(c.resolved.Flavor)
+	reqPath := r.Path
+	if ossFlavor {
+		space := c.resolveOSSSpace()
+		tr := auth.ToOSSPathInSpaceForMethod(r.Path, space, r.Method)
+		if !tr.Supported {
+			return nil, nil, auth.OSSUnsupportedError(r.Method, r.Path, tr.Reason)
+		}
+		reqPath = tr.Path
+	}
+
+	// The path must survive verbatim. OSS addresses a repository as one
+	// percent-encoded segment (/repos/{space}%2F{repo}), and round-tripping that
+	// through url.Parse -> String() decodes %2F to 2F, producing a request to
+	// /repos/default2Fe2e-repo — a 404 that looks exactly like a missing repo.
+	// So the path is taken literally and url.Parse is used only for the query.
+	rawURL := auth.JoinAPIURL(c.resolved.APIUrl, reqPath)
+
+	// Two things must both survive query assembly:
+	//   1. the path is reattached VERBATIM, because its encoding is semantic —
+	//      "/repos/{space}%2F{repo}" is one segment, and url.String() decodes it;
+	//   2. a query already present in the path must be preserved, while the
+	//      params added below are merged in, because callers rely on multi-value
+	//      params keeping their internal delimiters (%2C, %26).
+	rawPath, rawQuery := rawURL, ""
+	if i := strings.Index(rawURL, "?"); i >= 0 {
+		rawPath, rawQuery = rawURL[:i], rawURL[i+1:]
+	}
+	u, err := url.Parse(rawPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("building URL: %w", err)
 	}
 	q := u.Query()
-	if !r.NoAccountID && !c.NoAccountID {
+	if rawQuery != "" {
+		if existing, qErr := url.ParseQuery(rawQuery); qErr == nil {
+			for k, vs := range existing {
+				for _, v := range vs {
+					q.Add(k, v)
+				}
+			}
+		}
+	}
+	if !ossFlavor && !r.NoAccountID && !c.NoAccountID {
 		q.Set("accountIdentifier", c.resolved.AccountID)
 	}
 	for k, v := range r.QueryParams {
@@ -438,6 +660,16 @@ func (c *Client) buildRequest(r Request) (*http.Request, *url.URL, error) {
 		var err error
 		if body, err = applyBodyFn(r); err != nil {
 			return nil, nil, err
+		}
+	}
+
+	// Harness Open Source refuses standalone repositories ("Parent space
+	// required"), so a repository create carries the space in the body.
+	if ossFlavor && r.Method == "POST" && reqPath == "/api/v1/repos" {
+		if m, ok := body.(map[string]any); ok {
+			if _, exists := m["parent_ref"]; !exists {
+				m["parent_ref"] = c.resolveOSSSpace()
+			}
 		}
 	}
 

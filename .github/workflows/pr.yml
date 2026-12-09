@@ -1,0 +1,326 @@
+name: PR
+
+# O ÚNICO workflow de pull request.
+#
+# Antes: cada push neste PR disparava 5 workflows independentes (CI, GSD,
+# oss-compat, oss-e2e, oss-probe), cada um com seu próprio checkout, seu próprio
+# setup e — no caso dos dois OSS — seu próprio container do Harness. Eles não se
+# conheciam: nenhum podia cancelar o outro nem reaproveitar o trabalho do outro.
+#
+# Agora: um job barato (`detect`) mede o impacto UMA vez e os demais jobs
+# declaram a condição em que seu trabalho é necessário. O que não mudou não roda.
+#
+#   só docs        → 1 job  (~10s)
+#   Go             → detect + build
+#   GSD/planejamento → detect + gate
+#   auth/client/server → detect + build + contract + e2e
+#
+# Os workflows originais continuam existindo para `workflow_dispatch` e para
+# `push` em main (ver docs/ci.md), mas não competem mais em PR.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Um push novo cancela o PR anterior por inteiro: trabalho obsoleto não deve
+  # consumir runner. Este é o único grupo que importa num PR.
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # ---------------------------------------------------------------- impacto ---
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      gsd: ${{ steps.filter.outputs.gsd }}
+      oss: ${{ steps.filter.outputs.oss }}
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            go:
+              - '**.go'
+              - 'go.mod'
+              - 'go.sum'
+              - 'Taskfile.yml'
+              - 'pkg/spec/**'
+              - 'modules/**'
+              - '.golangci.yml'
+              - 'Dockerfile'
+            gsd:
+              - '.gsd/**'
+              - '.planning/**'
+              - 'scripts/gsd-*.sh'
+              - 'AGENTS.md'
+            oss:
+              - 'modules/server/**'
+              - 'pkg/auth/**'
+              - 'pkg/client/**'
+              - 'pkg/config/**'
+              - 'pkg/spec/server.spec.yaml'
+              - 'pkg/spec/code.spec.yaml'
+              - 'scripts/verify-oss-contract.py'
+            docs_only:
+              - '**.md'
+
+      - name: Report the impact gate
+        run: |
+          {
+            echo "## Impacto deste PR"
+            echo ""
+            echo "| Área | Mudou | Roda |"
+            echo "|---|---|---|"
+            echo "| Go | ${{ steps.filter.outputs.go }} | build + testes |"
+            echo "| GSD/Ponytail | ${{ steps.filter.outputs.gsd }} | gate de continuidade |"
+            echo "| OSS | ${{ steps.filter.outputs.oss }} | contrato + e2e |"
+            echo "| Só docs | ${{ steps.filter.outputs.docs_only }} | nada além deste job |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ setup ---
+  # One place prepares the toolchain and publishes the binaries. The three jobs
+  # below then start together instead of queueing behind one 68-second job.
+  setup:
+    name: Setup (toolchain + binaries)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Cache the Go build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            bin/
+          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'Taskfile.yml', 'modules/har/**') }}
+          restore-keys: |
+            go-build-${{ runner.os }}-
+
+      - name: Install Task
+        uses: arduino/setup-task@v3
+        with:
+          version: 3.48.0
+
+      - name: Build binaries
+        run: |
+          START=$(date +%s)
+          task build
+          echo "::notice title=Build::binários em $(( $(date +%s) - START ))s"
+          ls -la bin/ devhome/bin/ 2>/dev/null | head -n 10
+
+      - name: Publish binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: harness-bin
+          path: |
+            bin/
+            devhome/bin/
+          retention-days: 1
+          if-no-files-found: error
+
+  # ------------------------------------------------------------------- lint ---
+  lint:
+    name: Lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          install-mode: goinstall
+          only-new-issues: true
+
+  # ------------------------------------------------------------------- test ---
+  test:
+    name: Unit tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Cache the Go build cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'Taskfile.yml', 'modules/har/**') }}
+          restore-keys: |
+            go-build-${{ runner.os }}-
+
+      # Failure output becomes annotations, not just log lines. The action log
+      # service has repeatedly answered EOF in this repository, so a red job has
+      # been undiagnosable: the error exists and nobody can read it.
+      - name: Unit tests
+        run: |
+          START=$(date +%s)
+          trap 'echo "::notice title=Tempo de testes::$(( $(date +%s) - START ))s"' EXIT
+          OUT=$(go test ./... -race -count=1 2>&1) && { echo "$OUT" | tail -n 20; exit 0; }
+          echo "$OUT" | grep -E '^(---|FAIL|# |.*\.go:[0-9]+)' | head -n 25 | while read -r line; do
+            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+            echo "::error title=go test::$MSG"
+          done
+          echo "$OUT" | tail -n 40
+          exit 1
+
+  # ------------------------------------------------------------------ specs ---
+  specs:
+    name: Specs
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Install Task
+        uses: arduino/setup-task@v3
+        with:
+          version: 3.48.0
+
+      - name: Validate specs
+        run: |
+          OUT=$(task check:specs 2>&1) && { echo "$OUT" | tail -n 10; exit 0; }
+          echo "$OUT" | tail -n 30 | while read -r line; do
+            MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
+            echo "::error title=check:specs::$MSG"
+          done
+          exit 1
+
+  # ------------------------------------------------------------------- gate ---
+  gate:
+    name: GSD + Ponytail gate
+    needs: changes
+    if: needs.changes.outputs.gsd == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache GSD Core
+        uses: actions/cache@v6
+        with:
+          path: .claude/gsd-core
+          key: gsd-core-${{ hashFiles('.gsd/versions.json') }}
+          restore-keys: gsd-core-
+
+      - name: Install foundation (GSD Core + Graph + Ponytail)
+        run: ./scripts/gsd-install.sh
+
+      - name: Verify gate (both present + interoperable)
+        run: ./scripts/gsd-verify.sh
+
+      - name: Validate workflow YAML
+        run: |
+          npm install js-yaml --no-save --silent
+          for f in .github/workflows/*.yml; do
+            node -e "require('js-yaml').load(require('fs').readFileSync('$f','utf8'))" \
+              || { echo "::error title=YAML inválido::$f"; exit 1; }
+            echo "ok $f"
+          done
+
+      - name: Graph freshness (sync + status)
+        run: |
+          ./scripts/gsd-graph-sync.sh
+          npx -y @opengsd/gsd-graph@0.4.0 status
+
+  # --------------------------------------------------------------- contrato ---
+  contract:
+    name: OSS contract
+    needs: changes
+    if: needs.changes.outputs.oss == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start harness/harness
+        run: |
+          docker run -d --name oss -p 3000:3000 harness/harness:latest
+          for i in $(seq 1 90); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            if [ "$C" = "401" ] || [ "$C" = "405" ]; then echo "API pronta em ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::API do OSS não ficou pronta em 90s"
+          docker logs oss | tail -n 40
+          exit 1
+
+      - name: Register user and mint a PAT
+        run: |
+          set -euo pipefail
+          REG=$(curl -sS -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"contract","email":"contract@example.com","display_name":"Contract","password":"Harn3ss!contract"}')
+          TOK=$(echo "$REG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          test -n "$TOK" || { echo "::error::registro não devolveu access_token"; exit 1; }
+          PAT=$(curl -sS -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+            -d '{"identifier":"contract-pat"}' | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          test -n "$PAT" || { echo "::error::POST /user/tokens não devolveu access_token"; exit 1; }
+          echo "::add-mask::$PAT"
+          echo "PAT=$PAT" >> "$GITHUB_ENV"
+
+      - name: Verify the declared contract
+        run: python3 scripts/verify-oss-contract.py
+
+      - name: Upload the measured contract
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oss-contract-report
+          path: oss-contract-report.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Stop the server
+        if: always()
+        run: docker rm -f oss || true

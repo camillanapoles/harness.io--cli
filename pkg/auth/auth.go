@@ -67,6 +67,8 @@ type ResolvedAuth struct {
 	Email           string    // user email from profile; empty for env-var auth or legacy profiles
 	UserType        string    // config.UserTypeUser or config.UserTypeServiceAccount; empty for env-var auth, legacy profiles, or SSO
 	UserID          string    // Harness user uuid from profile; empty for env-var auth, legacy profiles, or service accounts
+	Flavor          string    // config.FlavorCloud (empty) or config.FlavorOSS
+	Space           string    // OSS only: parent space for repositories (empty = "default")
 	TokenKind       TokenKind // pat, sat, st, jwt, or "" (unknown)
 	TokenEnvVar     string    // name of the env var the token came from; empty when it came from the credentials file
 
@@ -92,6 +94,16 @@ const HeaderHarnessAccount = "Harness-Account"
 // It also sets Harness-Account from AccountID unless the request already
 // carries one (e.g. from pipeline_auth Headers) or AccountID is empty.
 func (a *ResolvedAuth) SetAuthHeader(req *http.Request) {
+	// Harness Open Source has no account concept: it would treat a Harness-Account
+	// header as noise, so it is suppressed along with the accountIdentifier query.
+	oss := IsOSSFlavor(a.Flavor)
+	if oss {
+		// OSS authenticates with a user token over Authorization: Bearer.
+		if a.PATToken != "" {
+			req.Header.Set("Authorization", "Bearer "+a.PATToken)
+			return
+		}
+	}
 	switch {
 	case len(a.Headers) > 0:
 		for k, v := range a.Headers {
@@ -101,6 +113,9 @@ func (a *ResolvedAuth) SetAuthHeader(req *http.Request) {
 		req.Header.Set("Authorization", "Bearer "+a.SSOToken)
 	default:
 		req.Header.Set("x-api-key", a.PATToken)
+	}
+	if oss {
+		return
 	}
 	SetAccountHeader(req, a.AccountID)
 }
@@ -191,6 +206,11 @@ func Validate(r *ResolvedAuth) error {
 	} else {
 		if r.PATToken == "" {
 			return fmt.Errorf("no token found for profile — run '%s' to re-authenticate", r.LoginHint("login"))
+		}
+		// Harness Open Source issues opaque tokens: the Cloud pat.<acct>.<id>.<secret>
+		// shape and the account-must-match rule do not apply.
+		if IsOSSFlavor(r.Flavor) {
+			return nil
 		}
 		if err := ValidatePATFormat(r.PATToken); err != nil {
 			if r.Source == SourceEnv {
@@ -412,6 +432,8 @@ func resolveProfile(name string) (*ResolvedAuth, error) {
 		UserID:      p.UserID,
 		TokenKind:   TokenType(activeToken),
 		TokenEnvVar: tokenEnvVar,
+		Flavor:      p.Flavor,
+		Space:       p.Space,
 	}
 	if tokenEnvVar != "" {
 		// The stored identity belongs to whoever logged in, not the env key's owner.
@@ -445,11 +467,30 @@ func NormalizeAPIURL(s string) string {
 // ValidateAPIURL returns an error if apiURL is not a well-formed https:// URL with a host.
 // It no longer restricts the host to *.harness.io, so vanity and on-prem domains are accepted.
 func ValidateAPIURL(apiURL string) error {
+	return validateAPIURL(apiURL, false)
+}
+
+// ValidateAPIURLForFlavor applies the URL rules for a server family.
+//
+// Cloud requires https: credentials cross the public internet. Harness Open
+// Source is self-hosted and a local instance is normally plain http on
+// localhost, so flavor oss accepts http too.
+func ValidateAPIURLForFlavor(apiURL, flavor string) error {
+	return validateAPIURL(apiURL, IsOSSFlavor(flavor))
+}
+
+func validateAPIURL(apiURL string, allowHTTP bool) error {
 	u, err := url.Parse(apiURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Host == "" {
 		return fmt.Errorf("%q is not a valid URL — expected an https:// URL with a host", apiURL)
 	}
-	return nil
+	if u.Scheme == "https" {
+		return nil
+	}
+	if allowHTTP && u.Scheme == "http" {
+		return nil
+	}
+	return fmt.Errorf("%q is not a valid URL — expected an https:// URL with a host", apiURL)
 }
 
 // JoinAPIURL appends path to apiURL, dropping path's first segment when it repeats the last

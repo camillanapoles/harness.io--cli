@@ -17,6 +17,7 @@ import (
 
 	"github.com/harness/cli/v3/pkg/auth"
 	"github.com/harness/cli/v3/pkg/cmdctx"
+	"github.com/harness/cli/v3/pkg/config"
 	"github.com/harness/cli/v3/pkg/exprenv"
 	"github.com/harness/cli/v3/pkg/hbase"
 )
@@ -109,8 +110,14 @@ func TestDoRequest_APIErrorFields(t *testing.T) {
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("want *APIError, got %T: %v", err, err)
 	}
-	if err.Error() != "API error 500: boom" {
-		t.Errorf("Error() = %q, callers match on the %q prefix", err.Error(), "API error ")
+	// Callers match on the "API error <n>: <msg>" prefix; the request is appended
+	// so an ambiguous 404 can be diagnosed without reading a debug log.
+	wantPrefix := "API error 500: boom"
+	if !strings.HasPrefix(err.Error(), wantPrefix) {
+		t.Errorf("Error() = %q, want the prefix %q", err.Error(), wantPrefix)
+	}
+	if !strings.Contains(err.Error(), "GET ") || !strings.Contains(err.Error(), "/p") {
+		t.Errorf("Error() = %q, want the request method and URL", err.Error())
 	}
 	if apiErr.Method != "GET" || !strings.Contains(apiErr.URL, "/p") || string(apiErr.Body) != `{"message":"boom"}` {
 		t.Errorf("apiErr = %+v", apiErr)
@@ -374,5 +381,45 @@ func TestBuildRequest_BodyFnNilResultIsError(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error for nil BodyFn result")
+	}
+}
+
+// Two invariants of URL assembly that have each already cost a debug session:
+//
+//  1. The OSS repo id is ONE percent-encoded segment. url.Parse -> String()
+//     only preserves %2F while RawPath is set, so the path must be parsed
+//     without a query and reattached unchanged.
+//  2. A query already carried by the path survives, and multi-value params keep
+//     their internal delimiters (%2C, %26) instead of being re-encoded into
+//     new parameters.
+func TestBuildRequest_PreservesEncodedPathAndQuery(t *testing.T) {
+	resolved := &auth.ResolvedAuth{
+		AuthType: auth.AuthTypePAT,
+		APIUrl:   "http://localhost:3000",
+		PATToken: "opaque",
+		Flavor:   config.FlavorOSS,
+		Space:    "default",
+	}
+	c := &Client{ctx: context.Background(), resolved: resolved, http: &http.Client{}}
+
+	req, u, err := c.buildRequest(Request{
+		Method:      "GET",
+		Path:        "/code/api/v1/repos/default%2Fdemo/branches",
+		QueryParams: map[string]string{"limit": "20", "kind": "a,b"},
+	})
+	if err != nil {
+		t.Fatalf("buildRequest: %v", err)
+	}
+	if got := u.EscapedPath(); got != "/api/v1/repos/default%2Fdemo/branches" {
+		t.Fatalf("escaped path = %q, want the %%2F preserved", got)
+	}
+	if strings.Contains(req.URL.String(), "default2F") {
+		t.Fatalf("URL = %q: %%2F was decoded, which turns a repo id into a name that cannot exist", req.URL.String())
+	}
+	if got := req.URL.Query().Get("limit"); got != "20" {
+		t.Fatalf("query limit = %q, want 20", got)
+	}
+	if got := req.URL.Query().Get("kind"); got != "a,b" {
+		t.Fatalf("multi-value kind = %q, want a,b", got)
 	}
 }

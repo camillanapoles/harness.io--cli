@@ -79,3 +79,75 @@ scripts/gsd-graph-sync.sh   # sincroniza o grafo de conhecimento
 - Não sobrescrever `AGENTS.md` do repo com o `AGENTS.md` do Ponytail — Ponytail entra como softskill (`.gsd/skills/ponytail/`), não como substituto.
 - Não commitar `.gsd-graph/` (regenerável) nem `.claude/` (runtime local, já gitignored).
 - Não rodar `gsd-autonomous` sem plano validado (Regra 3).
+
+## 9. CI/CD incremental (custo e cache)
+
+O CI deve rodar **só o que a mudança afeta**, e nunca dois runs do mesmo workflow na mesma ref.
+
+- `concurrency: {group: workflow-ref, cancel-in-progress: true}` em todo workflow.
+- `paths:` por workflow: `ci` só em Go/specs; `gsd` só em `.gsd`/`.planning`/scripts.
+- Cache: `.claude/gsd-core` por `versions.json`; `~/.cache/go-build`+`bin/` por hash dos `.go`.
+- `changes.yml` é o portão de impacto reutilizável (`workflow_call`) com outputs `go|gsd|oss|docs`.
+- Regra: não desligar o `oss-e2e` para economizar — ele pegou 5 bugs reais. Filtrar, não remover.
+
+## §0 INVARIANTE DE FUNDAÇÃO — leia antes de qualquer trabalho
+
+> Este repositório é um **CLIENT**. Não há server nativo aqui, nunca houve, e
+> nenhum processo deste repo responde a chamadas da API Harness.
+>
+> O **servidor é `harness/harness`** (imagem Docker oficial), montado pelo
+> `harness execute server:start` com volume de dados persistente (cache salvo) e
+> recuperação contínua do estado.
+>
+> **Objetivo:** `harness.io--cli` deve ser **o servidor do harness/harness + o
+> client** — orquestrando, montando, cacheando e recuperando esse servidor, não
+> reimplementando-o.
+>
+> A declaração completa, com a tabela de equívocos que isto resolve, está em
+> `.planning/PROJECT.md`. Este é o arquivo que **não muda**.
+
+Quando estiver em dúvida sobre onde uma responsabilidade mora:
+
+| Pergunta | Resposta |
+|---|---|
+| Falar HTTP com Harness? | Aqui (client). |
+| Servir a API Harness? | No `harness/harness`. Nunca aqui. |
+| Subir/parar/versionar o servidor? | Aqui (`server:*`), delegando ao Docker. |
+| Persistir estado entre execuções? | Volume do container, não memória do CLI. |
+| O servidor não tem o espaço/repo esperado? | O CLI recria o espaço; o resto é contrato (`osscontract.json`). |
+
+## §9 Idiomas: onde o português pode e onde não pode
+
+O linter do CI roda `misspell`, que **não entende português**. Ele lê
+`persistente` como erro de `persistence` e quebra o build.
+
+| Onde | Idioma | Por quê |
+|---|---|---|
+| Código Go (identificadores, strings de `fmt.Printf`, mensagens de erro) | **inglês** | `misspell` roda em CI e não negocia |
+| Comentários em Go | inglês | mesma regra, e o arquivo fica coerente |
+| Documentos (`.planning/**`, `.gsd/**`, `docs/**`, `*.md`) | português | é onde a comunicação com o dono do projeto vive |
+| Mensagens de commit | inglês | histórico do repositório |
+
+Regra de bolso: se o texto pode ser lido por uma ferramenta de análise
+(linter, compilador, teste), é inglês. Se é lido por uma pessoa em documento,
+é português.
+
+## §10 CI/CD incremental e contrato executável
+
+Regra derivada da auditoria de 2026-12-08 (`.planning/CI-CONTRACT-AUDIT.md`):
+
+1. **Um workflow por evento, não por pergunta.** `pr.yml` é o único que escuta
+   `pull_request`; os demais rodam em `push: main` ou `workflow_dispatch`. Antes
+   eram cinco arquivos, cinco checkouts e cinco containers por push.
+2. **`concurrency.group` nomeia o TIPO de trabalho** (`pr-${ref}`, `build-${ref}`),
+   nunca `${{ github.workflow }}` — esse valor é o nome do arquivo, então cada
+   arquivo cria um grupo isolado e nada é cancelado.
+3. **Nada mede a mesma coisa duas vezes.** Dois medidores da mesma verdade
+   divergem e consomem tempo de depuração em dobro.
+4. **Contrato é arquivo versionado + verificador que falha.** Texto em documento
+   não é contrato; falha de teste é.
+5. **Nenhum resultado vive só em log.** O serviço de log deste repositório
+   responde EOF; todo resultado vai para annotation, artifact ou arquivo.
+6. **Cache só do que é determinístico por conteúdo** (módulos Go, `go-build`,
+   GSD Core pinado). Nunca resultado de teste — isso cachearia flakiness.
+7. **Sinal de prontidão não pode ser HTTP 200** quando a SPA responde 200 a tudo.

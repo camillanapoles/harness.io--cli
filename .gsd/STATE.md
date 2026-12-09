@@ -66,3 +66,34 @@
 - [x] Issues LIBERADAS no repo (2026-12-08): observer restaurado com alerta por issue `gsd-observer` (label criada) + summary + artifact. `main` segue protegido (sem commit de status).
 - [x] **G1 FECHADO**: fork especado (`create repository:fork`, `execute repository:fork_sync`) — descoberta OSS (`app/router/api.go:416-417`) + confirmação API reference SaaS; 100% spec, sem Go.
 - [x] **Alerta do observer VALIDADO ponta a ponta**: falha forçada no gate → issue #9 aberta; recuperação → issue fechada automaticamente. Bug corrigido no caminho: etapa pulada (`skipped`) não disparava alerta — condição agora usa `failure() || outcome != success`.
+
+## Validação: CLI é client-only → alvo é server+client (2026-12-08)
+
+- [x] **Tese do usuário CONFIRMADA**: 644 comandos `endpoint` (HTTP) vs 83 `workflow`; zero `net.Listen`/`http.Server`; zero subcomando `server`. É client puro por construção.
+- [x] Pedido decomposto em C1 (client, existe), C2 (server lifecycle, **falta**), C3 (embed, inviável/caro). **C2 é a peça certa** — orquestra o OSS oficial, dá alvo de teste grátis.
+- [x] `pkg/config/config.go`: campo `Flavor` (`cloud`|`oss`) — base do client para distinguir contratos.
+- [ ] **Próximo**: módulo core `server` (start/stop/status/logs) + `oss-e2e.yml` provando o ciclo via CLI.
+- [x] **Módulo `server` (C2) criado**: `modules/server/` + `pkg/spec/server.spec.yaml` — `execute server:start|stop`, `get server:status|logs`. Runtime Docker (harness/harness) ou binário gitness. Readiness real via `/api/v1/user` → 401 (200 é SPA, não API). Registrado em harnessapp.go, spec auto-embedado.
+- [x] **C2 PROVADO NO CI** (run 48193633600): CLI subiu `harness/harness`, provou `/api/v1` (401/405), coletou logs e derrubou — todos os steps verdes. Dois bugs corrigidos: `no_auth` nos comandos locais, readiness via `net/http` (200 = SPA, não API).
+- [ ] **Próximo**: roteamento OSS no client (`flavor: oss` → `/api/v1`, sem `accountIdentifier`).
+
+## GSD Milestone 2 — OSS flavor (2026-12-08)
+
+Fluxo GSD Core seguido: `spec-phase` → `plan-phase` → `execute-phase` → `validate-phase` → `verify-work`.
+
+- [x] **M2 criado**: `.planning/milestones/M2-oss-flavor/ROADMAP.md` — 3 fases, 7 requisitos (REQ-201..207)
+- [x] **Fase 1 (OSS client adapter) COMPLETA e VERIFICADA**:
+  - `03-CONTEXT.md` (4 decisões + evidência) → `03-PLAN.md` (4 tasks) → `03-01-SUMMARY.md` → `03-01-VERIFICATION.md`
+  - `pkg/auth/ossadapter.go`: `ToOSSPath` (reescreve `/code/api/v1`→`/api/v1`, idempotente, recusa Cloud-only e desconhecido), `IsOSSFlavor`, `OSSUnsupportedError`
+  - `pkg/client/client.go`: adapter no ponto único + supressão de `accountIdentifier` em oss
+  - `Flavor` propagado: `config.Profile` → `auth.ResolvedAuth` → `client`
+  - 20 testes; CI 4/4 verde no commit `a01de81`
+  - Bug do linter (ST1005) capturado pela verificação e corrigido
+- [ ] **Fase 2 (OSS-capable modules)**: `code` operando contra `/api/v1` — próxima
+- [ ] **Fase 3 (E2E proof)**: CI com `create repository`/`list repository` reais contra OSS
+- [x] **Fase 2 do M2 (OSS-capable modules) COMPLETA com divergências medidas**:
+  - `auth login --flavor oss` (token opaco, sem account, http local) → `auth status` rc=0
+  - `SetAuthHeader` com Bearer e sem `Harness-Account` em oss
+  - `04-DIVERGENCES.md`: OSS exige `parent_ref` (espaço) — decisão pendente do usuário
+  - 5 erros reais capturados pelo e2e e corrigidos (escopo flavor, http, path relativo, etc.)
+- [ ] **Fase 3 do M2 (E2E proof)**: depende da decisão de espaço (--space | profile | autodiscover)

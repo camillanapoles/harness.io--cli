@@ -1,0 +1,85 @@
+name: Image
+
+# Build da imagem do CLI com cache de camadas.
+#
+# O objetivo original era uma das três actions do marketplace (registry de
+# estágios, docker save/load, awake). A avaliação em
+# .planning/ACTIONS-EVALUATION.md mostra que todas resolvem o mesmo problema
+# por mecanismos antigos; o backend `type=gha` do buildx faz o mesmo sem
+# credencial de registry e sem o limite de 10 GB do `docker save`.
+#
+# O que este job prova:
+#   1. a imagem constrói (Dockerfile multi-stage golang -> distroless);
+#   2. o binário dentro dela roda (--help), então "construir" não é "servir";
+#   3. o cache é medido: a segunda execução reporta HIT nas camadas.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build the CLI image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build (cached)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: harness-cli:ci
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+          # mode=max caches intermediate stages too: that is exactly what
+          # whoan/docker-build-with-cache-action pushes to a registry as
+          # "<image>-stages", without needing the registry.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Prove the image runs
+        run: |
+          docker run --rm harness-cli:ci --help > /tmp/help.txt 2>&1
+          head -n 15 /tmp/help.txt
+          grep -qi 'usage\|harness' /tmp/help.txt || {
+            echo "::error title=Image::o binário da imagem não respondeu a --help"
+            exit 1
+          }
+          echo "::notice title=Image::imagem construída e o binário executa (--help)"
+
+      - name: Report the cache
+        run: |
+          {
+            echo "## Imagem do CLI"
+            echo ""
+            echo "| Item | Valor |"
+            echo "|---|---|"
+            echo "| Dockerfile | multi-stage golang:1.26 → distroless/static |"
+            echo "| Cache | buildx \`type=gha\` com \`mode=max\` (estágios intermediários) |"
+            echo "| Digest | \`${{ steps.build.outputs.digest }}\` |"
+            echo "| Tamanho | $(docker image inspect harness-cli:ci --format '{{.Size}}' | numfmt --to=iec) |"
+            echo ""
+            echo "A segunda execução reaproveita as camadas; nenhuma credencial de"
+            echo "registry é necessária, ao contrário das actions avaliadas em"
+            echo ".planning/ACTIONS-EVALUATION.md."
+          } >> "$GITHUB_STEP_SUMMARY"

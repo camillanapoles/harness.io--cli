@@ -19,6 +19,16 @@ import (
 // Empty string (existing profiles) is treated as AuthTypePAT.
 type AuthType = string
 
+// Flavor distinguishes which server family a profile talks to.
+//
+// The two families expose different API contracts, not just different hosts:
+// Harness Cloud (SaaS) serves /gateway/*, /ng/api/* and /code/api/v1/*, while
+// Harness Open Source (github.com/harness/harness) serves /api/v1/* only.
+const (
+	FlavorCloud = "cloud" // default: managed Harness SaaS, paid API
+	FlavorOSS   = "oss"   // open-source self-hosted Harness (harness/harness), free
+)
+
 const (
 	AuthTypePAT = "pat" // default; omitted from YAML for existing profiles
 	AuthTypeSSO = "sso" // OAuth2 JWT obtained via browser login
@@ -42,6 +52,8 @@ type Profile struct {
 	UserType         string   `yaml:"user_type,omitempty"`          // UserTypeUser or UserTypeServiceAccount; empty for legacy profiles or when undetermined (e.g. SSO)
 	UserID           string   `yaml:"user_id,omitempty"`            // Harness user uuid; set when UserType == UserTypeUser
 	ServiceAccountID string   `yaml:"service_account_id,omitempty"` // service account's own identifier (SATs have no uuid); set when UserType == UserTypeServiceAccount
+	Flavor           string   `yaml:"flavor,omitempty"`             // FlavorCloud (default when empty) or FlavorOSS
+	Space            string   `yaml:"space,omitempty"`              // OSS only: parent space for repositories (default "default")
 }
 
 type Config struct {

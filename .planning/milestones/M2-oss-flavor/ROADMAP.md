@@ -1,0 +1,65 @@
+# Roadmap: Milestone 2 — OSS flavor: o CLI contra o Harness Open Source
+
+## Overview
+
+O CLI hoje é 100% Cloud-first (`/gateway/*`, `/ng/api/*`, `/code/api/v1/*`, `app.harness.io`, `accountIdentifier`). O Milestone 2 o torna utilizável contra o **Harness Open Source** (`harness/harness`, grátis), que serve apenas `/api/v1/*`.
+
+O C2 (`modules/server`) já dá ao CLI a capacidade de subir/inpecionar/derrubar o OSS localmente — provado no CI. O que falta é o **client** saber falar o contrato OSS.
+
+**Princípio (Ponytail):** uma camada nova (adapter), não N specs reescritos. Se o adapter resolver `code` + `user`/`spaces`, o resto herda.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+- [x] **Phase 1: OSS client adapter** - `flavor: oss` reescreve path/query/headers no client
+- [x] **Phase 2: OSS-capable modules** - `code` e `server` com specs que servem nos dois flavors
+- [ ] **Phase 3: End-to-end proof** - CI sobe OSS e `harness list repository` funciona de verdade
+
+## Phase Details
+
+### Phase 1: OSS client adapter
+**Goal**: Com `flavor: oss` no profile, o client reescreve o contrato Cloud para o contrato OSS sem tocar em cada spec.
+**Depends on**: Nothing (first phase)
+**Requirements**: REQ-201, REQ-202, REQ-203
+**Success Criteria** (what must be TRUE):
+  1. `pkg/auth` ou `pkg/client` expõe um adapter que, em `flavor: oss`, converte `/code/api/v1/X` → `/api/v1/X` e remove `accountIdentifier`
+  2. Paths sem contraparte OSS (`/gateway/*`, `/ng/api/*`, `/pipeline/api/*`, `/ccm/*`, …) falham com mensagem clara: "não suportado no Harness OSS"
+  3. Teste unitário cobre os três casos: reescrita, remoção de query, recusa explícita
+**Plans**: 1 plan
+
+Plans:
+- [x] 01-01: Implementar `pkg/auth/ossadapter.go` + testes
+
+### Phase 2: OSS-capable modules
+**Goal**: `code` funciona contra `/api/v1` e recusa com clareza quando não há contraparte.
+**Depends on**: Phase 1
+**Requirements**: REQ-204, REQ-205
+**Success Criteria** (what must be TRUE):
+  1. `harness list repository` / `get repository <id>` / `create repository` funcionam contra o OSS
+  2. `create repository:fork` e `execute repository:fork_sync` funcionam (`/api/v1/repos/{ref}/fork` já existe no OSS)
+  3. Comandos sem contraparte OSS (`ci`, `cd`, `ccm`, `iacm`, `gitops`) dizem isso em uma linha, sem stack trace
+**Plans**: 1 plan
+
+### Phase 3: End-to-end proof
+**Goal**: CI prova o ciclo completo, sem intervenção humana.
+**Depends on**: Phase 2
+**Requirements**: REQ-206, REQ-207
+**Success Criteria** (what must be TRUE):
+  1. `oss-e2e.yml` sobe o OSS via `server:start`, cria token, roda `create repository` + `list repository` + `create pr`
+  2. O step de "Cloud path" deixa de ser esperado-falha e passa a esperado-erro-claro (adapter recusando)
+  3. Nenhum step depende de credencial Cloud
+
+## Requirement Index
+
+| ID | Requirement | Phase |
+|---|---|---|
+| REQ-201 | Adapter reescreve `/code/api/v1/*` → `/api/v1/*` em flavor oss | 1 |
+| REQ-202 | Adapter remove `accountIdentifier` em flavor oss | 1 |
+| REQ-203 | Paths sem contraparte OSS falham com mensagem acionável | 1 |
+| REQ-204 | `code` (repo/branch/commit/tag/pr) opera contra OSS | 2 |
+| REQ-205 | `repository:fork` e `repository:fork_sync` operam contra OSS | 2 |
+| REQ-206 | CI prova CRUD de repo + PR contra OSS real | 3 |
+| REQ-207 | Nenhuma etapa do e2e exige conta Cloud | 3 |

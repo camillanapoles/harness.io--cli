@@ -1,0 +1,100 @@
+name: OSS Contract
+
+# Medidor ÚNICO do contrato HTTP do Harness Open Source.
+#
+# Substitui os dois workflows que mediam a mesma coisa (oss-compat + oss-probe).
+# Sobe a imagem oficial harness/harness, executa o contrato declarado em
+# pkg/auth/osscontract.json e FALHA quando o servidor diverge do documento.
+#
+# Isto é o que torna o contrato executável em vez de esperança: o JSON é a
+# especificação, este job é a prova. Se o Harness mudar uma rota, o CI fala
+# antes de um usuário falar.
+#
+# Custo: 1 container, 1 job. Antes: 2 workflows, 2 containers, 2 verdades.
+
+on:
+  # pull_request é do pr.yml; este arquivo roda em main e sob demanda.
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pkg/auth/osscontract.json'
+      - 'pkg/auth/ossadapter.go'
+
+concurrency:
+  # Grupo compartilhado por tipo de trabalho: um push novo cancela a verificação
+  # anterior do MESMO tipo. Sem isto, cada arquivo forma um grupo isolado e
+  # nada é cancelado (era o defeito C2 da auditoria).
+  group: oss-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: Verify the OSS contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start harness/harness
+        run: |
+          docker run -d --name oss -p 3000:3000 harness/harness:latest
+          # Readiness = the API answers 401/405 on a control path. A 200 proves
+          # nothing: the OSS SPA serves HTML for every unknown path.
+          for i in $(seq 1 90); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            if [ "$C" = "401" ] || [ "$C" = "405" ]; then
+              echo "API pronta em ${i}s (HTTP $C)"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::API do OSS não ficou pronta em 90s"
+          docker logs oss | tail -n 40
+          exit 1
+
+      - name: Register user and mint a PAT
+        id: auth
+        run: |
+          set -euo pipefail
+          REG=$(curl -sS -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"contract","email":"contract@example.com","display_name":"Contract","password":"Harn3ss!contract"}')
+          TOK=$(echo "$REG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          if [ -z "$TOK" ]; then
+            LOGIN=$(curl -sS -X POST http://localhost:3000/api/v1/login \
+              -H 'Content-Type: application/json' \
+              -d '{"login_identifier":"contract","password":"Harn3ss!contract"}')
+            TOK=$(echo "$LOGIN" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          fi
+          test -n "$TOK" || { echo "::error::registro/login não devolveu access_token"; exit 1; }
+          PAT=$(curl -sS -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+            -d '{"identifier":"contract-pat"}' | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          test -n "$PAT" || { echo "::error::POST /user/tokens não devolveu access_token"; exit 1; }
+          echo "::add-mask::$PAT"
+          echo "PAT=$PAT" >> "$GITHUB_ENV"
+
+      - name: Verify the contract
+        run: python3 scripts/verify-oss-contract.py
+
+      - name: Diff on divergence
+        if: failure()
+        run: |
+          echo "### Divergência de contrato" >> "$GITHUB_STEP_SUMMARY"
+          echo 'O servidor não corresponde a `pkg/auth/osscontract.json`.' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat oss-contract-report.txt 2>/dev/null | tail -n 60 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the measured contract
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oss-contract-report
+          path: oss-contract-report.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Stop the server
+        if: always()
+        run: docker rm -f oss || true

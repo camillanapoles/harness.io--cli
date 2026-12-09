@@ -1,0 +1,145 @@
+name: OSS End-to-End
+
+# Prova o ciclo completo: o próprio CLI sobe o Harness Open Source, autentica
+# com um PAT local e roda comandos `code` contra /api/v1 — sem conta Cloud.
+#
+# Cobre M2 Fase 2 (REQ-204/205): o adapter flavor:oss deve traduzir o path,
+# suprimir accountIdentifier/Harness-Account e usar Authorization: Bearer.
+#
+# Diagnóstico, não gate: cada comando reporta o próprio rc numa annotation,
+# porque o serviço de logs do GitHub tem retornado EOF neste ambiente.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: CLI starts OSS and talks to it
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Cache Go build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            bin/
+          key: go-build-${{ hashFiles('**/*.go', 'go.sum', 'go.mod') }}
+          restore-keys: go-build-
+
+      - name: Build CLI
+        run: go build -ldflags "-X main.version=e2e" -o bin/harness ./cmd/harness
+
+      - name: server:status before start
+        run: ./bin/harness get server:status || true
+
+      - name: Start OSS via the CLI
+        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
+
+      - name: Prove the API contract
+        run: |
+          for p in /api/v1/user /api/v1/spaces /api/v1/repos; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
+            echo "::notice title=API $p::HTTP $CODE"
+          done
+
+      - name: Register OSS user and create a PAT
+        run: |
+          set -e
+          REG=$(curl -s -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"e2e","email":"e2e@example.com","display_name":"E2E","password":"HarnessE2E123!"}')
+          echo "register body: $(echo "$REG" | head -c 160)"
+          ACCESS=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          if [ -z "$ACCESS" ]; then
+            LOGIN=$(curl -s -X POST http://localhost:3000/api/v1/login \
+              -H 'Content-Type: application/json' \
+              -d '{"login_identifier":"e2e","password":"HarnessE2E123!"}')
+            ACCESS=$(echo "$LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          fi
+          PAT=$(curl -s -X POST http://localhost:3000/api/v1/user/tokens \
+            -H "Authorization: Bearer $ACCESS" -H 'Content-Type: application/json' \
+            -d '{"identifier":"e2e-pat"}' | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+          echo "OSS_PAT=$PAT" >> "$GITHUB_ENV"
+          echo "::notice title=Auth OSS::access=$([ -n "$ACCESS" ] && echo ok || echo fail) pat=$([ -n "$PAT" ] && echo ok || echo fail)"
+
+      - name: Log in with --flavor oss
+        run: |
+          set +e
+          OUT=$(./bin/harness auth login --api-url http://localhost:3000 \
+            --api-token "$OSS_PAT" --flavor oss --space default --overwrite 2>&1)
+          RC=$?
+          echo "$OUT"
+          MSG=$(echo "$OUT" | tr '\n' '~' | tr -d '%' | head -c 500)
+          echo "::notice title=Login rc=$RC::$MSG"
+          exit $RC
+
+      - name: Run code commands against OSS
+        run: |
+          set +e
+          FAILED=0
+          run() {
+            OUT=$("$@" 2>&1); RC=$?
+            MSG=$(echo "$OUT" | head -n 3 | tr '\n' '~' | tr -d '%' | head -c 350)
+            echo "::notice title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+            if [ $RC -ne 0 ]; then
+              echo "::error title=$(echo "$*" | tr ' /' '__')::rc=$RC | $MSG"
+              echo "--- $* (rc=$RC)"
+              echo "$OUT" | head -n 10
+              FAILED=1
+            fi
+          }
+          # This is the gate the phase always needed: until now every failure was
+          # captured as a notice and the job stayed green, so "CI passed" and
+          # "the CLI works against OSS" were unrelated statements.
+          run ./bin/harness auth status
+          run ./bin/harness list repository
+          run ./bin/harness create repository e2e-repo --set description="repo criado pelo e2e"
+          run ./bin/harness list repository
+          run ./bin/harness get repository e2e-repo
+          run ./bin/harness list branch e2e-repo
+          exit $FAILED
+
+      - name: server:logs
+        run: ./bin/harness get server:logs --lines 20
+
+      - name: Prove state survives a server restart
+        run: |
+          set +e
+          # The invariant from .planning/PROJECT.md: the server is mounted with
+          # cache saved, so a restart must NOT lose the repository just created.
+          ./bin/harness execute server:stop --force
+          OUT=$(./bin/harness execute server:start --port 3000 --data /tmp/oss-data 2>&1); RC=$?
+          echo "::notice title=Restart::rc=$RC | $(echo "$OUT" | tr '\n' '~' | head -c 200)"
+          for i in $(seq 1 60); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            [ "$C" = "401" ] && break; sleep 1
+          done
+          LIST=$(./bin/harness list repository 2>&1)
+          echo "::notice title=After restart::$(echo "$LIST" | tr '\n' '~' | tr -d '%' | head -c 300)"
+          if echo "$LIST" | grep -q e2e-repo; then
+            echo "::notice title=STATE SURVIVED::o repositório e2e-repo persistiu ao restart (cache salvo OK)"
+          else
+            echo "::error title=STATE LOST::o volume não persistiu entre execuções — invariante de cache salvo violado"
+            exit 1
+          fi
+
+      - name: Stop OSS via the CLI
+        run: ./bin/harness execute server:stop --force
+
+      - name: server:status after stop
+        run: ./bin/harness get server:status || true

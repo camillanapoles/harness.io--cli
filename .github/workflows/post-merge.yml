@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
 
+# Deploy concorrente é a única forma de publicar um artefato que nunca
+# existiu; um push novo cancela o anterior do mesmo tipo.
+concurrency:
+  group: post-merge-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   goreleaser-check:
     name: Validate goreleaser config

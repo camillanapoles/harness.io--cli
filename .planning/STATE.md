@@ -1,31 +1,38 @@
 ---
 gsd_state_version: '1.0'
-status: complete
+status: executing
 progress:
-  total_phases: 2
+  total_phases: 3
   completed_phases: 2
-  total_plans: 4
-  completed_plans: 4
-  percent: 100
+  total_plans: 3
+  completed_plans: 2
+  percent: 67
 ---
 
 # Project State
 
 ## Project Reference
 
-See: `.planning/PROJECT.md` (updated 2026-12-08)
+See: `.planning/PROJECT.md` (created 2026-12-08 — **fundação invariante**)
+
+**NUNCA ESQUECER:** este repositório é **client**. O server é `harness/harness`
+(Docker), montado com cache salvo. Este repo **não tem** server nativo e nunca
+teve. O objetivo é ser *o server do harness/harness + o client* — orquestrar,
+montar, cachear e recuperar, não reimplementar.
 
 **Core value:** harness-cli entrega o conhecimento completo do repo como CLI — spec-driven, descoberta antes de construção.
-**Current focus:** Milestone 1 — alinhamento dos specs com o fork Harness OSS (IaCM/GitOps/CI/CD/Code)
+**Current focus:** Milestone 2 — OSS flavor: o CLI contra o Harness Open Source (`harness/harness`)
 
 ## Current Position
 
-Phase: 2 of 2 (Delivery alignment) — COMPLETE
-Plan: 0 of 2 in current phase
-Status: Milestone complete
-Last activity: 2026-12-08 — Milestone 1 completo (Fase 2: cicd zero gaps; code: 9 gaps documentados, G1 fork = backlog)
+Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE, contract now measured and enforced
+Plan: 1 of 1 in current phase
+Status: o contrato HTTP do OSS está medido, versionado e verificado em CI; o CLI
+        descobre/cria o espaço sozinho; `list repository` tem caminho provado
+Last activity: 2026-12-08 — contrato medido (probe), CI consolidado de 5→1 workflow
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente; o e2e com PR
+real contra o OSS ainda não foi provado.
 
 ## Performance Metrics
 
@@ -34,6 +41,18 @@ Progress: [░░░░░░░░░░] 0%
 - Average duration: —
 
 ## Decisions Made
+
+- **Contrato OSS é medido, não inferido** (`pkg/auth/osscontract.json`), e o CI
+  falha na divergência (`scripts/verify-oss-contract.py`). Repositório é
+  endereçado como `{space}%2F{repo}` — um único segmento percent-encoded.
+- **Usuário novo do OSS não pertence a espaço nenhum** (`memberships = []`), então
+  o CLI cria o espaço `default` na primeira necessidade (409 = sucesso).
+- **HTTP 200 nunca prova nada neste servidor**: a SPA responde 200 HTML a qualquer
+  path inexistente. Prontidão = 401/405 em `/api/v1/user`.
+- **Um workflow por PR** (`pr.yml`) com jobs condicionais por impacto. Cinco
+  workflows idênticos por push era o custo real do CI (ver `.planning/CI-CONTRACT-AUDIT.md`).
+- **`concurrency.group` por tipo de trabalho**, não por nome de arquivo: com
+  `github.workflow` cada arquivo forma um grupo próprio e nada é cancelado.
 
 - Fundação: GSD Core 1.24.0 + GSD Graph 0.4.0 + Ponytail 5.3.3 (ver `.gsd/`)
 - Fork `harness-IaCM-infra-workspace-agentic` é referência de domínios, não dependência de código

@@ -7,7 +7,16 @@ name: GSD Foundation
 on:
   push:
     branches: [main]
-  pull_request:
+    paths:
+      - '.gsd/**'
+      - '.planning/**'
+      - 'scripts/gsd-*.sh'
+      - 'AGENTS.md'
+      - '.github/workflows/gsd.yml'
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gsd:
@@ -21,11 +30,27 @@ jobs:
         with:
           node-version: '24' # GSD Core pede >=24, GSD Graph pede >=22
 
+      - name: Cache GSD Core
+        uses: actions/cache@v6
+        with:
+          path: .claude/gsd-core
+          key: gsd-core-${{ hashFiles('.gsd/versions.json') }}
+          restore-keys: gsd-core-
+
       - name: Install foundation (GSD Core + Graph + Ponytail)
         run: ./scripts/gsd-install.sh
 
       - name: Verify gate (both present + interoperable)
         run: ./scripts/gsd-verify.sh
+
+      - name: Validate workflow YAML
+        run: |
+          npm install js-yaml --no-save --silent
+          for f in .github/workflows/*.yml; do
+            node -e "require('js-yaml').load(require('fs').readFileSync('$f','utf8'))" \
+              || { echo "::error title=YAML inválido::$f"; exit 1; }
+            echo "ok $f"
+          done
 
       - name: Graph freshness (sync + status)
         run: |

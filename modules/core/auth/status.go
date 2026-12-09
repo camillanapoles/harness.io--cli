@@ -132,7 +132,7 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 		// auth failed — it's real signal, not something we're skipping.
 		if r.APIUrl != "" {
 			overridden := os.Getenv(hbase.EnvSSOBaseURL) != ""
-			r.Status.API = checkAPIUrl(r.APIUrl, overridden)
+			r.Status.API = checkAPIUrl(r.APIUrl, "", overridden)
 		} else {
 			r.Status.API = skip
 		}
@@ -190,7 +190,7 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 	// An explicit HARNESS_SSO_BASE_URL override (present during SSO login) means the
 	// value was deliberate, so a format mismatch is not even a warning.
 	overridden := os.Getenv(hbase.EnvSSOBaseURL) != ""
-	apiCheck := checkAPIUrl(resolved.APIUrl, overridden)
+	apiCheck := checkAPIUrl(resolved.APIUrl, resolved.Flavor, overridden)
 	r.Status.API = apiCheck
 	if !apiCheck.OK && !apiCheck.Warn {
 		r.Status.User = skip
@@ -200,7 +200,12 @@ func runStatusChecks(profileFlag, orgFlag, projectFlag string) statusResult {
 		return r
 	}
 
-	if resolved.AuthType != auth.AuthTypeSSO {
+	// OSS tokens are opaque: the server issues an arbitrary string and has no
+	// account concept, so the pat.<account>.<token>.<secret> shape does not
+	// apply. Validating it anyway made `auth status` fail on a profile that
+	// `auth login --flavor oss` had just accepted — the CLI contradicting
+	// itself in two consecutive commands.
+	if resolved.AuthType != auth.AuthTypeSSO && !auth.IsOSSFlavor(resolved.Flavor) {
 		if err := auth.ValidatePATFormat(resolved.PATToken); err != nil {
 			r.Status.User = checkResult{OK: false, Error: err.Error()}
 			r.Status.Account = skip
@@ -658,8 +663,8 @@ func currentUserFields(u any) (email, uuid string) {
 // but reachable URL (e.g. missing scheme, from a hand-edited HARNESS_API_URL) is a soft
 // warning so downstream checks still run — unless overridden is set (an explicit
 // HARNESS_SSO_BASE_URL override), in which case the deliberate value passes cleanly.
-func checkAPIUrl(apiURL string, overridden bool) checkResult {
-	formatErr := auth.ValidateAPIURL(apiURL)
+func checkAPIUrl(apiURL, flavor string, overridden bool) checkResult {
+	formatErr := auth.ValidateAPIURLForFlavor(apiURL, flavor)
 
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Hostname() == "" {

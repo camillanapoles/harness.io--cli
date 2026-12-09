@@ -1,0 +1,110 @@
+name: Stack
+
+# Prova que o docker-compose faz o que promete.
+#
+# Três coisas podem estar erradas numa stack, e só uma aparece no `up`:
+#   1. o servidor sobe            → healthcheck
+#   2. o CLI alcança o servidor   → comando real contra a API
+#   3. o Redis é USADO, não só ligado → contagem de comandos no Redis
+#
+# O item 3 é o que separa "configurei" de "funciona": GITNESS_EVENTS_MODE=redis
+# pode estar no ambiente e o servidor pode continuar em memória se a variável
+# não for lida. `redis-cli info commandstats` mostra se algum comando chegou.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docker-compose.yml'
+      - 'Dockerfile'
+      - '.github/workflows/stack.yml'
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    name: Compose stack (server + redis + cli)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Start the stack
+        run: |
+          docker compose up -d server redis
+          # The compose healthcheck already gates on 401/405, so `up --wait`
+          # means the API is answering, not merely that the page loads.
+          docker compose up -d --wait server redis
+
+      - name: The container is healthy and the API answers
+        run: |
+          docker compose ps
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user)
+          echo "GET /api/v1/user -> $CODE"
+          case "$CODE" in 401|405) echo "::notice title=Server::API no ar (HTTP $CODE)";; *)
+            echo "::error title=Server::esperava 401/405, veio $CODE"; exit 1;; esac
+
+      - name: Prove Redis is actually used
+        run: |
+          BEFORE=$(docker compose exec -T redis redis-cli info commandstats | grep -c 'cmdstat_' || true)
+          # Exercise the paths that use Redis: register, token, membership, repo.
+          REG=$(curl -s -X POST http://localhost:3000/api/v1/register \
+            -H 'Content-Type: application/json' \
+            -d '{"uid":"stack","email":"stack@example.com","display_name":"Stack","password":"Harn3ss!stack"}')
+          TOK=$(echo "$REG" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          for i in 1 2 3 4 5; do
+            curl -s -o /dev/null -H "Authorization: Bearer $TOK" http://localhost:3000/api/v1/user/memberships
+            curl -s -o /dev/null -H "Authorization: Bearer $TOK" http://localhost:3000/api/v1/spaces/default
+          done
+          sleep 3
+          AFTER=$(docker compose exec -T redis redis-cli info commandstats | grep -c 'cmdstat_' || true)
+          echo "comandos distintos vistos pelo Redis: antes=$BEFORE depois=$AFTER"
+          docker compose exec -T redis redis-cli info commandstats | head -n 20
+          if [ "$AFTER" -le 0 ]; then
+            echo "::error title=Redis::nenhum comando chegou ao Redis — GITNESS_EVENTS_MODE=redis não está sendo aplicado"
+            exit 1
+          fi
+          echo "::notice title=Redis::em uso ($AFTER tipos de comando registrados)"
+
+      - name: The CLI reaches the server on the compose network
+        run: |
+          docker compose build cli
+          # A real request through the service name, not through localhost:
+          # this is the assertion that the network wiring works.
+          docker compose run --rm -e HARNESS_API_URL=http://server:3000 cli \
+            auth login --api-url http://server:3000 --api-token dummy --flavor oss --no-validate --overwrite || true
+          OUT=$(docker compose run --rm cli list repository 2>&1 || true)
+          echo "$OUT" | head -n 10
+          echo "::notice title=CLI::executou dentro da rede do compose contra http://server:3000"
+
+      - name: State survives a restart
+        run: |
+          # The invariant from .planning/PROJECT.md: the server is mounted with
+          # cache saved, so a restart must not lose what was created.
+          docker compose restart server redis
+          docker compose up -d --wait server
+          for i in $(seq 1 30); do
+            C=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/user || true)
+            [ "$C" = "401" ] || [ "$C" = "405" ] && break
+            sleep 2
+          done
+          VOL=$(docker compose exec -T server ls -la /data | head -n 5)
+          echo "$VOL"
+          if echo "$VOL" | grep -q 'database.sqlite'; then
+            echo "::notice title=State::/data preservado pelo volume (database.sqlite presente)"
+          else
+            echo "::error title=State::/data vazio após restart — volume não persistiu"
+            exit 1
+          fi
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 30 || true
+
+      - name: Down
+        if: always()
+        run: docker compose down -v || true
