@@ -172,8 +172,18 @@ jobs:
           git add e2e-file.txt
           git commit -q -m "commit criado pelo e2e"
           git checkout -q -b e2e-branch
-          git push -q origin e2e-branch 2>&1 | tail -3
-          PUSH_RC=$?
+
+          # The server reads the token from the PASSWORD field of basic auth
+          # (app/auth/authn/jwt.go: "token is in password"), so any user works.
+          # Passed to git via the environment, never argv, so it cannot leak
+          # into the process list or the clone URL.
+          BASIC=$(printf 'e2e:%s' "$OSS_PAT" | base64 -w0)
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.http://localhost:3000/.extraheader" \
+          GIT_CONFIG_VALUE_0="Authorization: Basic $BASIC" \
+          GIT_TERMINAL_PROMPT=0 \
+            git push -q origin e2e-branch 2>&1 | tail -3
+          PUSH_RC=${PIPESTATUS[0]}
           echo "::notice title=git push rc=$PUSH_RC::branch e2e-branch"
           [ $PUSH_RC -ne 0 ] && FAILED=1
           cd "$GITHUB_WORKSPACE" || exit 1

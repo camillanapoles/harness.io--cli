@@ -220,7 +220,19 @@ func LoginHandler(ctx *cmdctx.Ctx) error {
 		}
 	}
 
-	identity := fetchTokenIdentity(apiURL, token, accountID)
+	// fetchTokenIdentity only speaks /ng/api, which OSS does not serve. Asking it
+	// on an OSS profile silently returned an empty identity, so the profile was
+	// saved without an email and every later git operation failed with
+	// "could not read Username" — the email is the basic-auth user.
+	//
+	// The identity has to be resolved here, at login, or `harness get repository`
+	// would depend on a previous `auth status` having run as a side effect.
+	var identity tokenIdentity
+	if auth.IsOSSFlavor(flavor) {
+		identity = fetchOSSIdentity(apiURL, token)
+	} else {
+		identity = fetchTokenIdentity(apiURL, token, accountID)
+	}
 
 	cfg.Profiles[profileName] = &config.Profile{
 		APIUrl:           apiURL,
