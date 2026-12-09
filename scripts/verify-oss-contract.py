@@ -106,11 +106,24 @@ def main() -> int:
     expect("listar branches", "GET", "/api/v1/repos/default%2Fcontract-repo/branches", [200])
 
     # --- negative: the Cloud surface must not exist --------------------------
+    #
+    # A status code cannot answer this. Measured: the OSS frontend answers 200
+    # with HTML for *every* unknown path, so /gateway/... returning 200 means
+    # "SPA", not "Cloud API". The only trustworthy signal is the content type:
+    # a JSON API answers application/json, the SPA answers text/html.
+    #
+    # This distinction is the single most expensive one in this repository: a
+    # 200 from this server has never meant anything.
     for prefix in ("/gateway/code/api/v1/repos", "/ng/api/projects"):
-        st, _ = call("GET", prefix)
-        log(f"[INFO] superfície Cloud {prefix} -> {st} (não deve servir o OSS)")
-        if st == 200:
-            failures.append(f"{prefix} respondeu 200: o OSS passou a servir a API do Cloud")
+        st, body = call("GET", prefix)
+        is_html = body.lstrip().lower().startswith("<!doctype") or "<html" in body[:200].lower()
+        log(f"[INFO] superfície Cloud {prefix} -> {st}, html={is_html}")
+        if st == 200 and not is_html:
+            failures.append(
+                f"{prefix} respondeu 200 com JSON: o OSS passou a servir a API do Cloud, "
+                f"o adapter em pkg/auth/ossadapter.go pode deixar de fazer sentido")
+        if not is_html:
+            log(f"        (não é a SPA — corpo: {body[:160]})")
 
     with open(REPORT, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
