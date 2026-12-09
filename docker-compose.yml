@@ -1,0 +1,99 @@
+# Stack de desenvolvimento: CLI (client) + Harness OSS (server) + Redis (cache) + volumes.
+#
+# Contrato de configuração medido no harness/harness (não inferido):
+#
+#   Dockerfile oficial:
+#     VOLUME /data
+#     ENV XDG_CACHE_HOME=/data
+#     ENV GITNESS_GIT_ROOT=/data
+#     ENV GITNESS_DATABASE_DRIVER=sqlite3
+#     ENV GITNESS_DATABASE_DATASOURCE=/data/database.sqlite
+#
+#   types/config.go:
+#     GITNESS_REDIS_ENDPOINT          default "localhost:6379"
+#     GITNESS_REDIS_PASSWORD
+#     GITNESS_EVENTS_MODE             default "inmemory"   → "redis" para streams
+#     GITNESS_GIT_LAST_COMMIT_CACHE_MODE  default "inmemory" → "redis"
+#
+# Consequência prática: sem Redis, `events` e o cache de último commit ficam em
+# memória **do processo**. Com Redis, sobrevivem a restart do servidor — que é a
+# mesma invariante de "cache salvo" dita em .planning/PROJECT.md, agora também
+# no plano do cache, não só no do disco.
+#
+# Uso:
+#   docker compose up -d
+#   ./bin/harness auth login --api-url http://localhost:3000 --flavor oss --overwrite
+#   ./bin/harness list repository
+
+name: harness-dev
+
+services:
+  # ---------------------------------------------------------------- servidor ---
+  # Este é O SERVIDOR. Não existe servidor neste repositório: o CLI é client.
+  server:
+    image: harness/harness:latest
+    container_name: harness-oss
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Redis ligado explicitamente. O default é inmemory, e um default
+      # silencioso é como um serviço parece configurado sem estar.
+      GITNESS_REDIS_ENDPOINT: redis:6379
+      GITNESS_EVENTS_MODE: redis
+      GITNESS_GIT_LAST_COMMIT_CACHE_MODE: redis
+    volumes:
+      # /data é o VOLUME declarado na imagem oficial: banco sqlite, git root,
+      # cache e registry vivem todos ali. Sem este volume, `docker compose down`
+      # apaga espaços, repositórios e tokens.
+      - harness-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # A SPA responde 200 a qualquer path; 401/405 é o único sinal de API.
+      test: ["CMD-SHELL", "wget -q -O- --server-response http://127.0.0.1:3000/api/v1/user 2>&1 | grep -qE '401|405'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # ------------------------------------------------------------------- cache ---
+  redis:
+    image: redis:7-alpine
+    container_name: harness-redis
+    restart: unless-stopped
+    # appendonly sim: o cache sobrevive a `docker compose restart`. Sem isso,
+    # "cache salvo" seria só verdade para o banco.
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - harness-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # ------------------------------------------------------------------- client ---
+  # O CLI, construído deste repositório, na mesma rede dos demais. Roda com
+  # `docker compose run --rm cli list repository` e fala com `server:3000`.
+  cli:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: harness-cli:dev
+    container_name: harness-cli
+    profiles: ["cli"]
+    environment:
+      # O perfil vem de fora para o container não ter estado próprio: o CLI é
+      # client, e um client com estado escondido é um segundo servidor.
+      HARNESS_API_URL: http://server:3000
+    depends_on:
+      server:
+        condition: service_healthy
+    entrypoint: ["/usr/local/bin/harness"]
+    command: ["--help"]
+
+volumes:
+  harness-data:
+  harness-redis:
