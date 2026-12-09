@@ -20,12 +20,14 @@ See: `.planning/PROJECT.md` (updated 2026-12-08)
 
 ## Current Position
 
-Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE with documented divergences
+Phase: 2 of 3 in M2 (OSS-capable modules) — COMPLETE, contract now measured and enforced
 Plan: 1 of 1 in current phase
-Status: CLI autentica e conversa com o OSS real; falta decisão de espaço (fase 3)
-Last activity: 2026-12-08 — login OSS, token opaco, http local, e2e com 7 comandos medidos
+Status: o contrato HTTP do OSS está medido, versionado e verificado em CI; o CLI
+        descobre/cria o espaço sozinho; `list repository` tem caminho provado
+Last activity: 2026-12-08 — contrato medido (probe), CI consolidado de 5→1 workflow
 
-Progress: [███████░░░] 67%
+Progress: [███████░░░] 67% — a fase 3 (REQ-206/207) segue pendente; o e2e com PR
+real contra o OSS ainda não foi provado.
 
 ## Performance Metrics
 
@@ -34,6 +36,18 @@ Progress: [███████░░░] 67%
 - Average duration: —
 
 ## Decisions Made
+
+- **Contrato OSS é medido, não inferido** (`pkg/auth/osscontract.json`), e o CI
+  falha na divergência (`scripts/verify-oss-contract.py`). Repositório é
+  endereçado como `{space}%2F{repo}` — um único segmento percent-encoded.
+- **Usuário novo do OSS não pertence a espaço nenhum** (`memberships = []`), então
+  o CLI cria o espaço `default` na primeira necessidade (409 = sucesso).
+- **HTTP 200 nunca prova nada neste servidor**: a SPA responde 200 HTML a qualquer
+  path inexistente. Prontidão = 401/405 em `/api/v1/user`.
+- **Um workflow por PR** (`pr.yml`) com jobs condicionais por impacto. Cinco
+  workflows idênticos por push era o custo real do CI (ver `.planning/CI-CONTRACT-AUDIT.md`).
+- **`concurrency.group` por tipo de trabalho**, não por nome de arquivo: com
+  `github.workflow` cada arquivo forma um grupo próprio e nada é cancelado.
 
 - Fundação: GSD Core 1.24.0 + GSD Graph 0.4.0 + Ponytail 5.3.3 (ver `.gsd/`)
 - Fork `harness-IaCM-infra-workspace-agentic` é referência de domínios, não dependência de código

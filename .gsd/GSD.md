@@ -89,3 +89,23 @@ O CI deve rodar **só o que a mudança afeta**, e nunca dois runs do mesmo workf
 - Cache: `.claude/gsd-core` por `versions.json`; `~/.cache/go-build`+`bin/` por hash dos `.go`.
 - `changes.yml` é o portão de impacto reutilizável (`workflow_call`) com outputs `go|gsd|oss|docs`.
 - Regra: não desligar o `oss-e2e` para economizar — ele pegou 5 bugs reais. Filtrar, não remover.
+
+## §10 CI/CD incremental e contrato executável
+
+Regra derivada da auditoria de 2026-12-08 (`.planning/CI-CONTRACT-AUDIT.md`):
+
+1. **Um workflow por evento, não por pergunta.** `pr.yml` é o único que escuta
+   `pull_request`; os demais rodam em `push: main` ou `workflow_dispatch`. Antes
+   eram cinco arquivos, cinco checkouts e cinco containers por push.
+2. **`concurrency.group` nomeia o TIPO de trabalho** (`pr-${ref}`, `build-${ref}`),
+   nunca `${{ github.workflow }}` — esse valor é o nome do arquivo, então cada
+   arquivo cria um grupo isolado e nada é cancelado.
+3. **Nada mede a mesma coisa duas vezes.** Dois medidores da mesma verdade
+   divergem e consomem tempo de depuração em dobro.
+4. **Contrato é arquivo versionado + verificador que falha.** Texto em documento
+   não é contrato; falha de teste é.
+5. **Nenhum resultado vive só em log.** O serviço de log deste repositório
+   responde EOF; todo resultado vai para annotation, artifact ou arquivo.
+6. **Cache só do que é determinístico por conteúdo** (módulos Go, `go-build`,
+   GSD Core pinado). Nunca resultado de teste — isso cachearia flakiness.
+7. **Sinal de prontidão não pode ser HTTP 200** quando a SPA responde 200 a tudo.
