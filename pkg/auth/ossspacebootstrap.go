@@ -60,13 +60,19 @@ func isEmptyMembershipList(body []byte) bool {
 	if raw == "[]" || raw == "null" {
 		return true
 	}
+	// A paged response must be recognisable AS a paged response: it needs an
+	// "items" key. An arbitrary JSON object ({"error":"boom"}) is not an empty
+	// list, and must never authorize a write against the server.
+	if !strings.HasPrefix(raw, "{") {
+		return false
+	}
 	var env struct {
-		Items []json.RawMessage `json:"items"`
+		Items *[]json.RawMessage `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(raw), &env); err == nil && strings.HasPrefix(raw, "{") {
-		return len(env.Items) == 0
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		return false
 	}
-	return false
+	return env.Items != nil && len(*env.Items) == 0
 }
 
 // OSSSpaceCreateOutcome classifies the result of the bootstrap POST, so the caller

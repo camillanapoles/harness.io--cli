@@ -105,8 +105,15 @@ func toOSSPath(cloudPath, space string) OSSPathResult {
 		p = "/" + p
 	}
 
-	// 1. Already OSS-shaped.
+	// 1. Already OSS-shaped. Still qualified, so the rewrite is idempotent: a
+	// caller that already speaks /api/v1 must not be exempt from the repo-id
+	// rule, or retrying a qualified request would produce a different path.
 	if p == ossAPIRoot || strings.HasPrefix(p, ossAPIRoot+"/") || strings.HasPrefix(p, ossAPIRoot+"?") {
+		if space != "" {
+			if qualified, ok := qualifyOSSRepoPath(p, space); ok {
+				return OSSPathResult{Path: qualified, Supported: true}
+			}
+		}
 		return OSSPathResult{Path: p, Supported: true}
 	}
 
@@ -201,7 +208,8 @@ func qualifyOSSRepoPath(mapped, space string) (string, bool) {
 	if id == "" {
 		return "", false
 	}
-	// Already qualified by the caller: do not qualify twice.
+	// Already qualified by the caller: report "nothing to do" so the caller
+	// returns the original path untouched (not the half-qualified rewrite).
 	if strings.Contains(id, "%2F") || strings.Contains(id, "%2f") {
 		return "", false
 	}
