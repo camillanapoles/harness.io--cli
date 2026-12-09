@@ -419,7 +419,7 @@ func TestCreateSkillExclusiveReportsRecoveryForEveryWritePhase(t *testing.T) {
 			if _, err := os.Stat(path); err != nil {
 				t.Fatalf("failed publication removed destination: %v", err)
 			}
-			if _, err := tc.file.File.Stat(); !errors.Is(err, os.ErrClosed) {
+			if _, err := tc.file.Stat(); !errors.Is(err, os.ErrClosed) {
 				t.Fatalf("failed publication left file open: %v", err)
 			}
 		})

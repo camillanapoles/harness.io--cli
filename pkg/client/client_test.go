@@ -124,11 +124,6 @@ func TestDoRequest_APIErrorFields(t *testing.T) {
 	}
 }
 
-func mustJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 func TestExtractCorrelationIDs(t *testing.T) {
 	h := http.Header{}
 	h.Set("X-Harness-Trace-Id", "abc123")

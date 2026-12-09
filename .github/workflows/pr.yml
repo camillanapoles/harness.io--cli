@@ -146,6 +146,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # --new-from-rev needs the base branch to exist as a local ref.
+          fetch-depth: 0
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Ensure the base branch is available
+        run: |
+          BASE=origin/${{ github.event.repository.default_branch }}
+          git rev-parse --verify "$BASE" >/dev/null 2>&1 || git fetch origin "${{ github.event.repository.default_branch }}":"$BASE"
+          git merge-base "$BASE" HEAD || true
 
       - uses: actions/setup-go@v7
         with:
@@ -155,12 +165,45 @@ jobs:
             go.sum
             modules/har/go.sum
 
-      - name: golangci-lint
+      # Two linters with different jobs, because they answer different questions:
+      #
+      #   1. "did THIS branch introduce a problem?"  → must block the PR
+      #   2. "does the repository carry old debt?"    → must be visible, must not
+      #      block work that did not touch it
+      #
+      # A single `golangci-lint run` cannot express both, and pretending it can
+      # is how a PR stays red for debt it never created.
+      # The action owns the --new* flags: passing one manually is an explicit
+      # error ("don't specify manually --new* args when requesting only new
+      # issues"). only-new-issues alone selects exactly the branch diff, which
+      # is what this gate wants.
+      - name: Lint only what this branch introduced
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
           install-mode: goinstall
           only-new-issues: true
+
+      - name: Report pre-existing findings (does not block)
+        if: always()
+        continue-on-error: true
+        run: |
+          go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+          "$(go env GOPATH)/bin/golangci-lint" run ./... --timeout 10m \
+            > /tmp/debt.txt 2>&1 || true
+          COUNT=$(grep -cE '^[a-zA-Z0-9_./-]+\.go:[0-9]+' /tmp/debt.txt || true)
+          echo "findings pré-existentes: $COUNT"
+          head -n 20 /tmp/debt.txt
+          {
+            echo "## Dívida pré-existente de lint"
+            echo ""
+            echo "**$COUNT** findings fora do escopo deste PR. Não bloquearam."
+            echo ""
+            echo '```'
+            head -n 30 /tmp/debt.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Lint debt::$COUNT findings pré-existentes (visíveis, não bloqueantes)"
 
   # ------------------------------------------------------------------- test ---
   test:

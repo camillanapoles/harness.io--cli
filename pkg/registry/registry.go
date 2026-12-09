@@ -720,7 +720,7 @@ func (r *Registry) wireGlobalFlagCompletion(cmd *cobra.Command, flag, noun strin
 	}
 	ep := listSpec.Endpoint
 	cspec := ep.Completion
-	cmd.RegisterFlagCompletionFunc(flag, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	_ = cmd.RegisterFlagCompletionFunc(flag, func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		ctx, err := r.buildCompletionCtx(cmd, VerbList, noun, "")
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveError
@@ -1062,7 +1062,7 @@ func (r *Registry) bindWorkflowCmd(cmd *cobra.Command, cs *spec.CommandSpec, fn 
 	}
 	if nd := r.GetNoun(cs.Noun); nd != nil && nd.MultiLevel {
 		addFlag(cmd.Flags(), specLevel)
-		cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return specLevelValues, cobra.ShellCompDirectiveNoFileComp
 		})
 	}
@@ -1083,7 +1083,7 @@ func (r *Registry) bindWorkflowCmd(cmd *cobra.Command, cs *spec.CommandSpec, fn 
 			}
 		}
 		if f.Hidden {
-			cmd.Flags().MarkHidden(f.Name) //nolint:errcheck
+			_ = cmd.Flags().MarkHidden(f.Name) //nolint:errcheck
 		}
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -1124,7 +1124,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 		} else {
 			addFlags(cmd.Flags(), specFormat, specJson, specRaw, specFields, specListFields)
 		}
-		cmd.RegisterFlagCompletionFunc("fields", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("fields", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			fields := r.ResolveCommandFields(cs)
 			ids := make([]string, 0, len(fields))
 			for _, f := range fields {
@@ -1149,10 +1149,11 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	}
 	addFlag(cmd.Flags(), specOut)
 	registerMutationFlags(cmd, cs)
-	if ep.FileBody == spec.FileBodyRequired {
+	switch ep.FileBody {
+	case spec.FileBodyRequired:
 		addFlag(cmd.Flags(), specFile)
-		cmd.MarkFlagRequired("file")
-	} else if ep.FileBody == spec.FileBodyOptional {
+		_ = cmd.MarkFlagRequired("file")
+	case spec.FileBodyOptional:
 		addFlag(cmd.Flags(), specFile)
 	}
 	if cs.ConfirmMode != spec.ConfirmNone {
@@ -1160,7 +1161,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	}
 	if nd := r.GetNoun(cs.Noun); nd != nil && nd.MultiLevel {
 		addFlag(cmd.Flags(), specLevel)
-		cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		_ = cmd.RegisterFlagCompletionFunc("level", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 			return specLevelValues, cobra.ShellCompDirectiveNoFileComp
 		})
 	}
@@ -1170,8 +1171,8 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 	if ep.Paging != nil {
 		addFlags(cmd.Flags(), specOffset, specLimit, specAll, specCount)
 		if !ep.Paging.IsCountable() {
-			cmd.Flags().MarkHidden("all")
-			cmd.Flags().MarkHidden("count")
+			_ = cmd.Flags().MarkHidden("all")
+			_ = cmd.Flags().MarkHidden("count")
 		}
 	}
 	if cs.VerbHandler == VerbList && ep.Paging != nil {
@@ -1197,7 +1198,7 @@ func (r *Registry) bindEndpointCmdFlags(cmd *cobra.Command, cs *spec.CommandSpec
 			}
 		}
 		if f.Hidden {
-			cmd.Flags().MarkHidden(f.Name)
+			_ = cmd.Flags().MarkHidden(f.Name)
 		}
 	}
 }

@@ -779,20 +779,21 @@ func (m wizardModel) View() tea.View {
 			b.WriteString(st.selected.Render("✓ ") + st.subtle.Render("API URL: "+m.apiURL) + "\n")
 			b.WriteString(st.selected.Render("✓ ") + st.subtle.Render("Token: "+pkgauth.Masked(m.token)) + "\n\n")
 		}
-		if m.step == stepOrgLoad {
+		switch m.step {
+		case stepOrgLoad:
 			if m.orgProgHasTotal && m.orgProgFetched > 0 {
-				b.WriteString(fmt.Sprintf("%s Loading organizations… (%d of %d)\n", m.spin.View(), m.orgProgFetched, m.orgProgTotal))
+				fmt.Fprintf(&b, "%s Loading organizations… (%d of %d)\n", m.spin.View(), m.orgProgFetched, m.orgProgTotal)
 			} else {
 				b.WriteString(m.spin.View() + " Loading organizations…\n")
 			}
-		} else if m.step == stepProjectLoad {
+		case stepProjectLoad:
 			b.WriteString(st.selected.Render("✓ ") + st.subtle.Render("Org: "+m.orgID) + "\n\n")
 			if m.projProgHasTotal && m.projProgFetched > 0 {
-				b.WriteString(fmt.Sprintf("%s Loading projects… (%d of %d)\n", m.spin.View(), m.projProgFetched, m.projProgTotal))
+				fmt.Fprintf(&b, "%s Loading projects… (%d of %d)\n", m.spin.View(), m.projProgFetched, m.projProgTotal)
 			} else {
 				b.WriteString(m.spin.View() + " Loading projects…\n")
 			}
-		} else {
+		default:
 			b.WriteString(st.box.Render(m.orgList.View()) + "\n")
 			escHint := "esc to go back"
 			if m.setMode {
@@ -1147,10 +1148,3 @@ func RunSetWizard(ctx *cmdctx.Ctx, in *SetWizardInput) (*WizardResult, error) {
 }
 
 // --- helpers ---
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}

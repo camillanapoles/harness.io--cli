@@ -86,6 +86,51 @@ O servidor é a imagem oficial `harness/harness`, montada com:
   invocação e recria o espaço se ele não existir (404). Um perfil antigo ou um
   diretório de dados apagado se auto-recuperam.
 
+## INVARIANTE 2b — como o espaço OSS é escolhido (DECIDIDO, não reabrir)
+
+Em flavor OSS, repositórios vivem num **espaço**. A escolha foi feita,
+implementada e testada. Não é uma pergunta em aberto.
+
+**Modelo:** o espaço é do *profile*, como `org/project` é no Cloud — com
+descoberta e recuperação automáticas. Isto é a opção (b), enriquecida com o que
+a medição exigiu.
+
+Ordem de precedência, do mais para o menos autoritativo
+(`pkg/auth/ossspace.go`, `PickOSSSpace`):
+
+| # | Critério | Por quê |
+|---|---|---|
+| 1 | `--space` explícito no `auth login` | um pedido explícito vence; se o servidor recusar, o erro aparece em vez de ser mascarado |
+| 2 | espaço pessoal (identifier == UID do usuário) | é onde repositórios caem num servidor recém-criado |
+| 3 | espaço chamado `default` | o nome convencional |
+| 4 | o único espaço do usuário | sem ambiguidade possível |
+| — | nenhum dos acima | **não adivinha**: devolve o motivo e pede `--space` |
+
+Duas correções que a medição impôs e que qualquer resposta a esta pergunta
+precisa respeitar:
+
+- **Bootstrap (REQ do servidor):** usuário novo do OSS não pertence a espaço
+  nenhum (`memberships = []` — medido). Sem criar o espaço, o primeiro
+  `list repository` retorna 404 e o primeiro `create` retorna 405, erros que
+  parecem permissão e não são. O CLI cria o `default` na primeira necessidade e
+  trata `409` como sucesso.
+- **Auto-verificação:** um espaço configurado é verificado por invocação
+  (`GET /api/v1/spaces/{space}`). Só um `404` explícito prova ausência; `401`,
+  `403` e `405` significam "existe, esta requisição não pode". Um perfil escrito
+  antes do espaço existir se auto-recupera.
+
+**Por que não a opção (a) `--space` obrigatório:** quebraria o fluxo principal
+(o que o dono do projeto pediu: `harness list repository` funcionar contra o
+servidor que o CLI acabou de subir) e transformaria uma decisão de
+infraestrutura em erro de digitação recorrente.
+
+**Por que não a opção (c) "primeiro espaço":** com mais de um espaço, "primeiro"
+é ordem de API, não intenção — imprevisível de forma silenciosa. A regra acima
+só aceita "o único espaço" quando realmente existe um único.
+
+Testes: `pkg/auth/ossspace_test.go` (7 casos), `pkg/auth/ossspacebootstrap_test.go`
+(6 casos). E2E real: `oss-e2e.yml` cria, lê e lista contra `harness/harness`.
+
 ## INVARIANTE 3 — o objetivo é ser server + client
 
 O objetivo declarado pelo dono do projeto:
@@ -117,6 +162,60 @@ fundação e precisa ser decidida explicitamente, não inferida.
   opcionais, nunca pré-requisito.
 - Nenhuma credencial de Cloud é necessária para CI, testes ou uso local.
 
+## INVARIANTE 5 — um perfil OSS nunca pode ser acusado de falhar por um check Cloud
+
+Medido no job `OSS End-to-End` (run `48218224967`, commit `27bebcc`):
+
+```
+auth login --flavor oss   → rc=0
+auth status               → rc=1
+```
+
+A tabela do `auth status` mostrava Profile/API/User verdes e então:
+
+```
+Account:  GET /ng/api/accounts/: not available in Harness Open Source
+Org:      skipped
+```
+
+### Contrato
+
+- Um perfil OSS verifica **somente** o que o OSS tem: perfil carregado, formato
+  do `APIUrl`, e identidade via `GET /api/v1/user`.
+- `account` / `org` / `project` **não existem** no OSS. O status os marca como
+  `skipped` e retorna antes de qualquer código Cloud — nunca os consulta.
+- `checkErrors` deve retornar `nil` para um perfil OSS com credencial válida.
+  O adapter (`auth.OSSUnsupportedError`) já recusa `/ng/api/*` por desenho; o
+  status não deve nem chegar a perguntar.
+- Exibição: `skipped` renderiza `- not applicable`, nunca um ✗ vermelho.
+
+### Insight
+
+A branch de flavor cobria só a checagem de **usuário**. Account/org/project
+seguiam o fluxo Cloud e pediam `/ng/api/accounts/` a um servidor que só serve
+`/api/v1`. O 404 resultante abortava o status inteiro — então o CLI aprovava no
+login e reprovava a si mesmo no comando seguinte.
+
+### Anti-padrão
+
+- **Tratar "não aplicável" como "quebrado".** Um ✗ vermelho ao lado de três ✓
+  verdes não significa "esta dimensão é ausente", significa "seu perfil está
+  quebrado". Use `- not applicable`.
+- **Corrigir só o caminho que falhou visivelmente.** O `User` estava verde; o
+  defeito estava nos três checks seguintes, que nunca tinham sido exercitados
+  contra um servidor OSS real.
+- **Depurar por log de job.** O endpoint de logs retorna EOF neste ambiente: o
+  `run()` do e2e truncava em 3 linhas e escondia exatamente a linha que falhava.
+  Emita o output como **annotations** (`::notice`), que voltam pelo API.
+
+### Gate
+
+- `modules/core/auth/status_oss_test.go` — servidor falso que só responde
+  `/api/v1/user`; falha se qualquer requisição `/ng/` for tentada, e falha se
+  `checkErrors` não for `nil`.
+- `OSS End-to-End` (`oss-e2e.yml`) — `auth status` é passo bloqueante desde a
+  Fase 2.
+
 ## Como isto se aplica ao trabalho
 
 | Situação | Aplicação |
@@ -126,6 +225,7 @@ fundação e precisa ser decidida explicitamente, não inferida.
 | Encontrei um 404/405 do servidor | leia `pkg/auth/osscontract.json` antes de supor permissão |
 | Vou adicionar um endpoint | ele existe no OSS? confirme em `app/api/openapi/*.go` do `harness/harness` |
 | Vou "consertar" o servidor aqui dentro | **pare.** O servidor não está aqui. |
+| Um comando falha logo após outro passar | o flavor não cortou o caminho Cloud; ver INVARIANTE 5 |
 | Documentação de referência | `harness-docs-kb` (privado, 403 deste ambiente) → fallback: docs do repo + `harness/harness` |
 
 ## Referências
