@@ -88,6 +88,25 @@ jobs:
           echo "::notice title=Login rc=$RC::$MSG"
           exit $RC
 
+      # The job log endpoint returns EOF in this environment, so anything printed
+      # to stdout is unrecoverable. Annotations DO come back, so the diagnostic
+      # echoes one notice per output line — that is the only reliable channel.
+      - name: Diagnose auth status line by line
+        if: always()
+        run: |
+          set +e
+          ./bin/harness auth status > /tmp/st.txt 2>&1
+          RC=$?
+          echo "::notice title=auth status rc=$RC::full output follows as AS<n> notices"
+          N=0
+          while IFS= read -r line; do
+            N=$((N+1))
+            clean=$(printf '%s' "$line" | tr -d '%' | tr '~' '-' | head -c 200)
+            echo "::notice title=AS$N::$clean"
+          done < /tmp/st.txt
+          ./bin/harness auth status --format json > /tmp/stj.txt 2>&1
+          echo "::notice title=auth status json rc=$?::$(printf '%s' "$(cat /tmp/stj.txt | tr '\n' '~' | tr -d '%' | head -c 900)")"
+
       - name: Run code commands against OSS
         run: |
           set +e
