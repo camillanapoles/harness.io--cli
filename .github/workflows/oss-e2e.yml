@@ -1,0 +1,67 @@
+name: OSS End-to-End
+
+# Prova o ciclo completo do módulo `server`: o próprio CLI sobe o Harness
+# Open Source e fala com ele. É o teste que valida C2 (server lifecycle).
+#
+# Diagnóstico, não gate: as rotas de delivery ainda usam paths do Cloud, então
+# o objetivo aqui é medir o que já funciona contra /api/v1 e o que falta.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'modules/server/**'
+      - 'pkg/spec/server.spec.yaml'
+      - '.github/workflows/oss-e2e.yml'
+
+jobs:
+  e2e:
+    name: CLI starts OSS and talks to it
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            modules/har/go.sum
+
+      - name: Build CLI
+        run: go build -ldflags "-X main.version=e2e" -o bin/harness ./cmd/harness
+
+      - name: server:status before start
+        run: ./bin/harness get server:status || true
+
+      - name: Start OSS via the CLI
+        run: ./bin/harness execute server:start --port 3000 --data /tmp/oss-data
+
+      - name: server:status after start
+        run: ./bin/harness get server:status
+
+      - name: Prove the API contract (401/405 = real API, 200 HTML = SPA)
+        run: |
+          for p in /api/v1/user /api/v1/spaces /api/v1/repos; do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$p")
+            echo "::notice title=API $p::HTTP $CODE"
+          done
+
+      - name: Try a Cloud-path command against the OSS server
+        run: |
+          # Expected to fail: /code/api/v1/* is not an OSS route. This documents
+          # the remaining work (route rewriting for flavor=oss).
+          ./bin/harness auth login --api-url http://localhost:3000 \
+            --api-token dummy --no-validate || true
+          ./bin/harness list repository 2>&1 | head -n 5 || true
+
+      - name: server:logs
+        run: ./bin/harness get server:logs --lines 20
+
+      - name: Stop OSS via the CLI
+        run: ./bin/harness execute server:stop --force
+
+      - name: server:status after stop
+        run: ./bin/harness get server:status || true
