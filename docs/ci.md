@@ -50,12 +50,36 @@ justificativa vira folclore na primeira pessoa que precisar mudá-lo.
 | O que | Chave | Por que é seguro |
 |---|---|---|
 | módulos Go | `setup-go` com `go.sum` | conteúdo das dependências |
+| **cache de compilação** (`GOCACHE`) | `go-build-<os>-hash(**/*.go, go.mod, go.sum, Taskfile.yml)` | determinístico por conteúdo: compilar o mesmo código produz o mesmo cache |
+| `bin/` | mesma chave do build | reconstruído sempre que as fontes mudam |
 | build Go | `go-build-${{ hashFiles('**/*.go','go.sum','go.mod') }}` | determinístico por conteúdo |
 | GSD Core | `gsd-core-${{ hashFiles('.gsd/versions.json') }}` | versão pinada |
 | binário | `bin/` no mesmo cache do build | recompila quando o hash muda |
 | camadas Docker | `type=gha` com `mode=max` | cache imutável, sem credencial, estágios intermediários inclusos |
 
 Nada é cacheado que dependa de tempo, rede ou aleatoriedade.
+
+### Por que `setup-go: cache: true` não bastava
+
+`setup-go` cacheia os **módulos baixados**. O custo dominante é outro:
+**compilar** o mesmo conjunto de arquivos a cada execução. Isso vive em
+`GOCACHE` (`~/.cache/go-build`), que o `setup-go` não toca. Medido neste
+repositório: 700+ arquivos Go em `pkg/`, `modules/` e `cmd/`.
+
+O cache é invalidado por `**/*.go`, `go.mod`, `go.sum` e `Taskfile.yml` — ou
+seja, uma mudança em documentação, spec comment ou workflow **não** recompila o
+mundo.
+
+### Pipeline com cache, não só build
+
+| Fase | Cache | Chave |
+|---|---|---|
+| módulos | `setup-go` | `go.sum`, `modules/har/go.sum` |
+| compilação + binário | `actions/cache` em `GOCACHE` + `bin/` | hash das fontes |
+| imagem Docker | `buildx type=gha` (`mode=max`) | conteúdo das camadas |
+| GSD Core | `actions/cache` | `.gsd/versions.json` |
+
+Cada camada invalida por **conteúdo**, nunca por tempo.
 
 ## Continuidade (o estado não mora em memória)
 

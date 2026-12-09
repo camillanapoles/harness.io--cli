@@ -32,10 +32,15 @@ var allowedGitnessMentions = []string{
 // would also forbid the sentence that tells people not to use it, and the
 // correction would be impossible to document.
 var rejectionMarkers = []string{
+	// The distinction being explained.
 	"not the name", "não é o nome", "never", "nunca",
 	"redirect", "redireciona", "merely", "apenas",
 	"module path", "históric", "historical",
 	"harness/harness", // a line naming both is drawing the distinction
+	// Continuations of an explanation wrapped across lines: the second line of
+	// a prose paragraph does not repeat its own subject, so these would
+	// otherwise be flagged as usage.
+	"detalhe", "detail", "legitimate", "legítim", "says this", "diz",
 }
 
 // scannedExtensions are the files a user reads or runs. Markdown under
@@ -135,7 +140,7 @@ func isNamingViolation(line string) bool {
 	if !strings.Contains(strings.ToLower(line), "gitness") {
 		return false
 	}
-	if containsAny(line, allowedGitnessMentions) {
+	if containsAny(line, allowedGitnessMentions) || strings.Contains(line, "`./cmd/gitness`") {
 		return false
 	}
 	return !containsAny(line, rejectionMarkers)

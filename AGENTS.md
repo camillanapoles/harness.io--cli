@@ -11,13 +11,13 @@
 > reimplements it.
 > **Full statement of the invariants: `.planning/PROJECT.md`.**
 >
-> **The name is `harness/harness`.** `gitness` is not the name of the server:
-> `github.com/harness/gitness` merely redirects to `github.com/harness/harness`,
-> and the module path inside the server's own `go.mod` is historical. This CLI
-> imports nothing from it. In code, docs and specs the binary is
-> `harness-server` (`HARNESS_SERVER_BIN`); the only legitimate `gitness`
-> mention is the in-server path `./cmd/gitness`. A test
-> (`modules/server/naming_test.go`) enforces this.
+> **The server is `harness/harness`.** There is no second project to confuse
+> it with: `github.com/harness/gitness` only redirects there, and the module
+> path inside the server's own `go.mod` is a historical detail of the server.
+> This CLI imports nothing from it. In code, docs and specs the server binary
+> is `harness-server` (`HARNESS_SERVER_BIN`); the one path that legitimately
+> carries the old name is `./cmd/gitness`, which lives inside the server
+> repository. A test (`modules/server/naming_test.go`) enforces this.
 
 A spec-driven Go CLI for Harness. Commands are declared in YAML spec files; the framework wires them into Cobra subcommands at startup. Agents rarely need to touch Go code — most work is adding or editing spec files.
 

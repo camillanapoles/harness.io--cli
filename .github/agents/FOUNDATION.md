@@ -21,13 +21,14 @@ binário do servidor já construído). É **orquestração**, não implementaç�
 docker run -d --name harness-oss -p 3000:3000 -v ~/.harness/server-data:/data harness/harness:latest
 ```
 
-- Nome canônico: **`harness/harness`**.
-- `github.com/harness/gitness` **apenas redireciona** para ele. O module path
-  interno do servidor ainda diz `gitness`; é detalhe dele e não nosso.
+- Nome canônico: **`harness/harness`**. É o único servidor.
+- `github.com/harness/gitness` **apenas redireciona** para ele; o module path
+  interno do servidor é detalhe histórico dele, não o nome do produto.
 - Este CLI **não importa nada** do servidor (zero ocorrências em nossos `go.mod`).
 - O binário do servidor, no nosso vocabulário, é **`harness-server`**
-  (`HARNESS_SERVER_BIN`). Única menção legítima a "gitness": `./cmd/gitness`,
-  que é um caminho **dentro** do repositório do servidor.
+  (`HARNESS_SERVER_BIN`).
+- O único caminho que carrega legitimamente o nome antigo é `./cmd/gitness`,
+  que existe **dentro** do repositório do servidor.
 - Enforcement: `modules/server/naming_test.go` falha o build se a regra quebrar.
 
 ## 3. O objetivo é ser server + client

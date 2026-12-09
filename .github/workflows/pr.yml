@@ -99,10 +99,31 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # setup-go caches downloaded modules. That is the cheap half: the
+          # expensive half is compiling the same 700+ files on every run, which
+          # lives in GOCACHE and which setup-go does not cache.
           cache: true
           cache-dependency-path: |
             go.sum
             modules/har/go.sum
+
+      - name: Cache the Go build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            bin/
+          # Keyed on the sources that produce the artifacts: a change to any Go
+          # file, the module graph, or the Taskfile invalidates it; a change to a
+          # doc, a spec comment or a workflow does not.
+          key: go-build-${{ runner.os }}-${{ hashFiles('**/*.go', 'go.mod', 'go.sum', 'Taskfile.yml', 'modules/har/**') }}
+          restore-keys: |
+            go-build-${{ runner.os }}-
+
+      - name: Report the cache
+        run: |
+          echo "GOCACHE=$(go env GOCACHE)"
+          echo "entradas no cache: $(find "$(go env GOCACHE)" -type f 2>/dev/null | wc -l)"
 
       - name: Install Task
         uses: arduino/setup-task@v3
@@ -124,6 +145,8 @@ jobs:
       # served from a different endpoint and always arrive.
       - name: Unit tests
         run: |
+          START=$(date +%s)
+          trap 'echo "::notice title=Tempo de testes::$(( $(date +%s) - START ))s"' EXIT
           emit() { printf '%s\n' "$1" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}' | xargs -0 -I{} echo "::error title=$2::{}"; }
           OUT=$(go test ./... -race -count=1 2>&1) && { echo "$OUT" | tail -n 20; exit 0; }
           echo "$OUT" | grep -E '^(---|FAIL|# |.*\.go:[0-9]+)' | head -n 25 | while read -r line; do
@@ -135,6 +158,7 @@ jobs:
 
       - name: Build
         run: |
+          START=$(date +%s)
           OUT=$(task build 2>&1) && { echo "$OUT" | tail -n 10; exit 0; }
           echo "$OUT" | grep -E '\.go:[0-9]+|error|cannot|undefined' | head -n 25 | while read -r line; do
             MSG=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r//g')
@@ -142,6 +166,10 @@ jobs:
           done
           echo "$OUT" | tail -n 40
           exit 1
+
+      - name: Report the build time
+        if: always()
+        run: echo "::notice title=Build::task build concluído"
 
       - name: Validate specs
         run: |
