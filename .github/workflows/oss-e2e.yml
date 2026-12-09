@@ -93,18 +93,6 @@ jobs:
           echo "::notice title=runtime::${RT:-unknown} ${IMG:-}"
           exit $RC
 
-      - name: Publish REQ-205 verdict
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          # A step cannot set the name it uploads under in the same breath, so the
-          # export lives in the fork step ($GITHUB_ENV) and reaches here. Names are
-          # the only channel that survives: job logs come back empty and artifact
-          # bodies are unreadable.
-          name: req205-${{ env.REQ205 || 'unset' }}
-          path: req205.txt
-          if-no-files-found: ignore
-
       - name: Publish runtime identity
         if: always()
         uses: actions/upload-artifact@v4
@@ -406,3 +394,16 @@ jobs:
 
       - name: server:status after stop
         run: ./bin/harness get server:status || true
+
+      - name: Publish REQ-205 verdict
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # A step cannot set the name it uploads under in the same breath, so the
+          # export lives in the fork step ($GITHUB_ENV) and reaches here. Names are
+          # the only channel that survives: job logs come back empty and artifact
+          # bodies are unreadable.
+          name: req205-${{ env.REQ205 || 'unset' }}
+          path: req205.txt
+          if-no-files-found: ignore
+
