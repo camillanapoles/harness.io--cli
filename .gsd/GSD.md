@@ -10,12 +10,13 @@
 | GSD Core (`@opengsd/gsd-core`) | `1.24.0` | `scripts/gsd-install.sh` → `npx @opengsd/gsd-core --local --claude --profile=core` | `scripts/gsd-verify.sh` |
 | GSD Graph (`@opengsd/gsd-graph`) | `0.4.0` | `npx -y @opengsd/gsd-graph@0.4.0 sync` | `gsd-graph status` |
 | Ponytail upstream plugin | `5.3.3` (`v5.3.3`) | `scripts/gsd-install.sh` → clone `.claude/plugins/ponytail`, habilitado em `.claude/settings.json` | `scripts/gsd-verify.sh` |
+| REA (`morluto/rea`) | `7.0.0` auditado | `.claude/settings.json` → marketplace GitHub + `rea@rea` habilitado; marketplace escolhe pacote `rea-agents` exato | Gate valida configuração; ativação/MCP ainda requer host Claude Code |
 
-**Regra 1 — Sessão só começa com os dois presentes.** Antes de qualquer trabalho, rode `scripts/gsd-verify.sh`. Se falhar, rode `scripts/gsd-install.sh` e rode de novo. Não prossiga sem GSD **e** Ponytail.
+**Regra 1 — Sessão começa com a fundação verificada.** Rode `scripts/gsd-verify.sh` antes do trabalho. Se o Core/Ponytail local faltar, `scripts/gsd-install.sh`; para ativar Ponytail/REA no host Claude Code, aprove o marketplace/plugin quando solicitado. Não trate configuração estática como prova de que o host já iniciou o MCP.
 
-**Nota de privacidade:** o plugin tem hooks de ciclo de vida; o recurso de ledger tem padrão local ligado e grava métricas em `~/.config/ponytail/band/`. O webhook é opcional e vazio por padrão. Não configure URL/token de webhook sem decisão explícita.
+**Notas de segurança/privacidade:** Ponytail tem hooks de ciclo de vida; o ledger grava métricas localmente em `~/.config/ponytail/band/` por padrão; webhook opcional permanece vazio. REA inicia um MCP local com permissões do host e pode expor operações de execução, debugger, browser, rede ou escrita dependendo da ferramenta. Para análise de source completo, siga a própria skill REA: use ferramentas estáticas normais e não execute alvo; use ferramentas REA somente dentro da autorização explícita do alvo/ação. REA 7.0.0 requer Node ≥22.23.4.
 
-**Regra 2 — Interoperabilidade.** GSD decide *o quê e quando* (fases). Ponytail decide *como* (menor mudança completa). Os dois leem `AGENTS.md`. Conflito? Ponytail vence no tamanho do diff; GSD vence no gate (fase não pula sem verificação).
+**Regra 2 — Interoperabilidade.** GSD decide *o quê e quando* (fases). Ponytail decide *como* (menor mudança completa). REA fornece técnicas de engenharia reversa quando o alvo/permissão exigem evidência especializada. Os três respeitam `AGENTS.md` e os gates GSD; REA não substitui análise estática comum de um source repo completo.
 
 ## 2. Loop de fases (GSD Core)
 
@@ -71,7 +72,7 @@ discuss → plan → execute → verify → ship   (uma fase por vez, artefatos 
 
 ```sh
 scripts/gsd-install.sh      # instala GSD Core + Graph + Ponytail (idempotente)
-scripts/gsd-verify.sh       # gate: os dois presentes + interoperáveis (exit 1 se faltar)
+scripts/gsd-verify.sh       # gate: Core + Ponytail + grafo, config REA e interoperabilidade
 scripts/gsd-graph-sync.sh   # sincroniza o grafo de conhecimento
 ```
 

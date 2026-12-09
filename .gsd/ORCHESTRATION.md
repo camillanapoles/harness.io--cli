@@ -48,7 +48,9 @@ harness <verb> <noun>  (CLI entrega o conhecimento)
 
 - Ponytail (`full` por padrão) roda **dentro** de cada fase de execute: menor diff completo, stdlib antes de dependência, sem abstração não pedida, teste pequeno para lógica não-trivial.
 - Níveis: `lite` (nomeia a opção menor), `full` (regras), `ultra` (questiona o pedido). Troca: `/ponytail lite|full|ultra`.
-- Fonte/plugin: clone upstream pinado em `.claude/plugins/ponytail`, habilitado via `.claude/settings.json`; seis skills e hooks vêm dessa tag. O host pode solicitar trust/aprovação dos hooks. GSD continua responsável por fase/gate; Ponytail influencia o método de execução.
+- Ponytail: clone upstream pinado em `.claude/plugins/ponytail`, habilitado via `.claude/settings.json`; seis skills e hooks vêm dessa tag. O host pode solicitar trust/aprovação dos hooks.
+- REA (`morluto/rea`, release auditada 7.0.0): habilitado no marketplace GitHub via `.claude/settings.json`, com pacote `rea-agents` selecionado pelo manifest upstream. A skill `reverse-engineer-anything` diz para **não** usar REA em arquitetura normal de um source repo completo; use-o quando a pergunta exige binário/artefato fechado, comportamento não explicado pelo source ou runtime autorizado. Nunca inferir permissão para executar o alvo a partir da permissão de ler o source.
+- GSD continua responsável por fase/gate; Ponytail influencia o tamanho/método da implementação; REA coleta evidência em escopo de inspeção autorizado.
 
 ## 2. Memória (decisões registradas)
 
@@ -59,6 +61,7 @@ harness <verb> <noun>  (CLI entrega o conhecimento)
 | 2026-12-08 | `.gsd/` commitado; `.gsd-graph/` e runtime `.claude/` gitignored | Continuidade versionada, runtime regenerável |
 | 2026-12-08 | harness-docs-kb tratado como bloqueio, não inventado | Repo privado (403); base temporária = docs do repo + fork público |
 | 2026-12-09 | Ponytail 5.3.3 migrado de cópia vendorizada para clone/plugin upstream; `.claude/settings.json` é a única exceção versionada em `.claude/` | Fonte única upstream, tag pinada, plugin de projeto verificável; GSD Core permanece framework |
+| 2026-12-09 | REA 7.0.0 conectado via marketplace GitHub `morluto/rea` | Para binário/artefato/runtime autorizado; em source repos completos, seguir a skill e usar análise estática normal |
 
 ## 3. Como este anexo evolui
 
