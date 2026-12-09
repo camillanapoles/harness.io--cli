@@ -31,8 +31,7 @@ Status: contrato OSS medido e versionado; autenticação, descoberta/criação d
         espaço, `list repository` e ciclo login → status → CRUD → restart têm
         evidência na execução registrada abaixo. A prova final automatizada de
         CRUD + PR sem credenciais Cloud (REQ-206/207) permanece pendente.
-Last activity: 2026-12-09 — auditoria de continuidade; instalação local GSD Core +
-                Ponytail verificada; sem execução de Go/Docker neste sandbox
+Last activity: 2026-12-09 — fase independente 05 concluída: Ponytail upstream como plugin de workspace; gate validado. M2 fase 3 segue pendente e sem decisão de espaço.
 
 Progress: [███████░░░] 67% — duas das três fases do M2 estão concluídas; a fase 3
           exige plano validado e decisão explícita sobre política de espaço OSS.
@@ -76,8 +75,8 @@ Progress: [███████░░░] 67% — duas das três fases do M2 es
 
 Last session: 2026-12-09
 Current branch: `arena/babe8cd9-harness-io-cli` (base `b5f64e4f29c8a359d98a0d7638d3b5b3dc4cd737`)
-Stopped at: início da fase 3 do M2; decidir política de espaço OSS, então criar/validar plano e provar REQ-206/207.
-Resume files: `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phases/04-oss-modules/04-DIVERGENCES.md`
+Stopped at: fase independente 05 (Ponytail upstream plugin) concluída com limite de validação do host; M2 fase 3 continua pendente de decisão explícita sobre política de espaço OSS.
+Resume files: `.planning/phases/05-ponytail-plugin/05-01-SUMMARY.md`, `.planning/phases/05-ponytail-plugin/05-01-VERIFICATION.md`; para retomar M2, `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phases/04-oss-modules/04-DIVERGENCES.md`
 
 ## Entrega (2026-12-08)
 
@@ -88,10 +87,18 @@ Resume files: `.planning/milestones/M2-oss-flavor/ROADMAP.md` e `.planning/phase
 - Observer validado: run success, artifact 90d, alerta = run vermelho
 - `main` protegido + issues desabilitadas → observer não usa issue/commit
 
-## Auditoria de continuidade (2026-12-09)
+## Auditoria inicial de continuidade (2026-12-09, antes da fase 05)
 
-- GSD Core `@opengsd/gsd-core@1.24.0` instalado localmente via `scripts/gsd-install.sh`; Ponytail 5.3.3 sincronizado como 6 skills em `.claude/skills/`. `.claude/` permanece ignorado/não versionado.
+- Na auditoria inicial (antes da fase 05), GSD Core `@opengsd/gsd-core@1.24.0` estava instalado e Ponytail 5.3.3 estava copiado como 6 skills em `.claude/skills/`; a migração seguinte substituiu esse arranjo.
 - `scripts/gsd-verify.sh`: PASS; GSD Core runtime, Ponytail canônico/ativo e interoperabilidade verificados.
 - `scripts/gsd-graph-sync.sh` e `gsd-graph repair`: executados; grafo com 840 nós, 81 triplas, 55 fontes; `stale=false`, `projection_stale=false`. 45 itens de revisão permanecem pendentes (não aceitos automaticamente); grafo é artefato regenerável e gitignored.
 - Instalação funcionou em Node 22.22.3 com aviso `EBADENGINE` (Core requer Node ≥24). Go/Docker indisponíveis; nenhuma validação de build ou E2E foi alegada nesta sessão.
 - Revisão da continuidade: M1 concluído, M2 fases 1–2 concluídas, M2 fase 3 pendente. Não executar autonomia até decisão de espaço OSS e plano aprovado.
+
+## Execução fase independente 05 — tooling (2026-12-09)
+
+- Fase 05 concluída conforme `.planning/phases/05-ponytail-plugin/05-01-SUMMARY.md` e verificada em `05-01-VERIFICATION.md`.
+- Ponytail 5.3.3 agora vem do clone upstream `v5.3.3` em `.claude/plugins/ponytail`, ativado pela configuração de workspace versionada `.claude/settings.json`; a cópia vendorizada `.gsd/skills/` foi removida.
+- Instalador idempotente, gate PASS, JSON/shell syntax/diff checks PASS. O host Claude Code não existe no sandbox, então trust/ativação efetiva não foi testado.
+- GSD Graph depois da migração: 867 nós, 81 triplas, 52 fontes; `stale=false`, `projection_stale=false`; 46 itens de revisão continuam sem resolução automática.
+- M2 fase 3 continua pendente da decisão de política de espaço OSS; esta entrega não a iniciou.

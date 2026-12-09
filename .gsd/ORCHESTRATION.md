@@ -48,7 +48,7 @@ harness <verb> <noun>  (CLI entrega o conhecimento)
 
 - Ponytail (`full` por padrão) roda **dentro** de cada fase de execute: menor diff completo, stdlib antes de dependência, sem abstração não pedida, teste pequeno para lógica não-trivial.
 - Níveis: `lite` (nomeia a opção menor), `full` (regras), `ultra` (questiona o pedido). Troca: `/ponytail lite|full|ultra`.
-- Skills: `ponytail`, `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `ponytail-gain`, `ponytail-help` (`.gsd/skills/`).
+- Fonte/plugin: clone upstream pinado em `.claude/plugins/ponytail`, habilitado via `.claude/settings.json`; seis skills e hooks vêm dessa tag. O host pode solicitar trust/aprovação dos hooks. GSD continua responsável por fase/gate; Ponytail influencia o método de execução.
 
 ## 2. Memória (decisões registradas)
 
@@ -56,8 +56,9 @@ harness <verb> <noun>  (CLI entrega o conhecimento)
 |---|---|---|
 | 2026-12-08 | Core + Graph instalados; Pi/Loop/Browser/Path sob demanda | Menor completo (Ponytail); resto sem uso imediato |
 | 2026-12-08 | Ponytail como softskill, sem sobrescrever `AGENTS.md` | `AGENTS.md` do repo é o guia Harness; Ponytail é camada de execução |
-| 2026-12-08 | `.gsd/` commitado; `.gsd-graph/` e `.claude/` gitignored | Continuidade versionada, runtime regenerável |
+| 2026-12-08 | `.gsd/` commitado; `.gsd-graph/` e runtime `.claude/` gitignored | Continuidade versionada, runtime regenerável |
 | 2026-12-08 | harness-docs-kb tratado como bloqueio, não inventado | Repo privado (403); base temporária = docs do repo + fork público |
+| 2026-12-09 | Ponytail 5.3.3 migrado de cópia vendorizada para clone/plugin upstream; `.claude/settings.json` é a única exceção versionada em `.claude/` | Fonte única upstream, tag pinada, plugin de projeto verificável; GSD Core permanece framework |
 
 ## 3. Como este anexo evolui
 

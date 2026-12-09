@@ -6,6 +6,7 @@
   "gsd_loop": "0.4.1",
   "gsd_browser": "0.2.2",
   "ponytail": "5.3.3",
+  "ponytail_repo": "https://github.com/DietrichGebert/ponytail.git",
   "node_min": "22.0.0",
   "gsd_core_node_min": "24.0.0",
   "installed_at": "2026-12-08",
